@@ -46,6 +46,9 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 	private const float MapBoundsRetryInterval = 1f;
 	private const float MapTeleportRayDistance = 10000f;
 	private const float MapTeleportMarkerSpeed = 60f;
+	private static readonly Color LootMarkerColor = new(0.2f, 0.95f, 1f, 0.95f);
+	private static readonly Color RegularQuestMarkerColor = new(1f, 0.82f, 0.15f, 0.95f);
+	private static readonly Color StoryQuestMarkerColor = new(1f, 0.2f, 0.95f, 0.95f);
 
 	private static readonly string[] PanelPages =
 	[
@@ -166,6 +169,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 	private void Awake()
 	{
 		Instance = this;
+		RepairDatabasePatcher.ApplyFromSettings(TrainerPlugin.Logger);
 	}
 
 	private void Update()
@@ -173,6 +177,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		try
 		{
 			HealthLockPatch.SyncEnabled();
+			QuestObjectivePatch.UpdateVisibility();
 
 			if (_captureAction == null)
 			{
@@ -185,7 +190,13 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 				if (IsAnyKeyDown(Settings.LootKeys.Value))
 					Settings.LootEspEnabled.Value = !Settings.LootEspEnabled.Value;
 				if (IsAnyKeyDown(Settings.QuestKeys.Value))
-					Settings.QuestLocations.Value = !Settings.QuestLocations.Value;
+				{
+					var enableQuests =
+						!Settings.ShowRegularQuests.Value &&
+						!Settings.ShowStoryQuests.Value;
+					Settings.ShowRegularQuests.Value = enableQuests;
+					Settings.ShowStoryQuests.Value = enableQuests;
+				}
 				if (IsAnyKeyDown(Settings.HealthKeys.Value))
 					Settings.HealthEnabled.Value = !Settings.HealthEnabled.Value;
 				if (IsAnyKeyDown(Settings.NightVisionKeys.Value))
@@ -219,7 +230,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		processor.RegisterCommand(
 			"trainer",
 			new Action<string>(ExecuteConsoleCommand),
-			"EFT Trainer: status, combat, quest, stealth, save, panel");
+			"EFT Trainer: status, save, panel");
 		_consoleCommandsRegistered = true;
 	}
 
@@ -232,18 +243,6 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 				ShowConsoleMessage(
 					$"Aimbot={Settings.AimbotEnabled.Value}, ESP={Settings.EspEnabled.Value}, Loot={Settings.LootEspEnabled.Value}, Survival={Settings.HealthEnabled.Value}");
 				break;
-			case "combat":
-				ApplyCombatPreset();
-				ShowConsoleMessage("Combat preset applied.");
-				break;
-			case "quest":
-				ApplyQuestPreset();
-				ShowConsoleMessage("Quest preset applied.");
-				break;
-			case "stealth":
-				ApplyStealthPreset();
-				ShowConsoleMessage("Stealth preset applied.");
-				break;
 			case "save":
 				Settings.Save();
 				ShowConsoleMessage("Trainer settings saved.");
@@ -254,7 +253,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 					behaviour._visible = !behaviour._visible;
 				break;
 			default:
-				ShowConsoleMessage("Commands: trainer status|combat|quest|stealth|save|panel");
+				ShowConsoleMessage("Commands: trainer status|save|panel");
 				break;
 		}
 	}
@@ -689,27 +688,6 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		return FindObjectOfType<EFT.UI.Chat.ChatScreen>()?._social;
 	}
 
-	private static void DrawQuestSkipButton()
-	{
-		var questView = FindObjectOfType<EFT.UI.QuestView>();
-		if (questView == null || !questView.gameObject.activeInHierarchy)
-			return;
-
-		var buttonRect = new Rect(Screen.width - 230f, Screen.height - 78f, 210f, 36f);
-		if (!GUI.Button(buttonRect, "跳过此任务并领取奖励"))
-			return;
-
-		var player = Singleton<GameWorld>.Instance?.MainPlayer;
-		var questId = questView.QuestId;
-		var status = player?.Profile?.QuestsData?
-			.FirstOrDefault(quest => quest?.Id == questId);
-		var quest = status?.Quest;
-		if (quest == null)
-			return;
-
-		quest.SetStatus(EQuestStatus.AvailableForFinish, true, true);
-	}
-
 	private void TryUnlockFleaMarket()
 	{
 		var player = Singleton<GameWorld>.Instance?.MainPlayer;
@@ -735,15 +713,6 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		GUILayout.Label($"呼出按键：{FormatKeys(Settings.PanelKey.Value)}");
 		if (GUILayout.Button("打开快捷键绑定页"))
 			_panelPage = 1;
-		GUILayout.BeginHorizontal();
-		if (GUILayout.Button("战斗预设"))
-			ApplyCombatPreset();
-		if (GUILayout.Button("任务预设"))
-			ApplyQuestPreset();
-		if (GUILayout.Button("潜行预设"))
-			ApplyStealthPreset();
-		GUILayout.EndHorizontal();
-
 		GUILayout.Space(10);
 		GUILayout.Label("当前状态", GUI.skin.box);
 		GUILayout.Label($"锁定：{OnOff(Settings.AimbotEnabled.Value)}   玩家 ESP：{OnOff(Settings.EspEnabled.Value)}");
@@ -754,8 +723,38 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		Settings.GetItemMenuEnabled.Value = GUILayout.Toggle(
 			Settings.GetItemMenuEnabled.Value,
 			" 右键物品显示 Get Item + 数量二级菜单（仅非对局，排除剧情/任务道具）");
-		Settings.QuestSkipEnabled.Value = GUILayout.Toggle(Settings.QuestSkipEnabled.Value, " 任务详情显示跳过按钮");
+		Settings.QuestSkipEnabled.Value = GUILayout.Toggle(
+			Settings.QuestSkipEnabled.Value,
+			" 按住 Ctrl 显示任务跳过按钮");
 		Settings.UnlockFleaMarket.Value = GUILayout.Toggle(Settings.UnlockFleaMarket.Value, " 解锁跳蚤市场");
+		var armorLossless = GUILayout.Toggle(
+			Settings.ArmorLosslessRepair.Value,
+			" 护甲无损修复（商人维修不降低耐久上限；globals.json；重启服务端生效）");
+		if (armorLossless != Settings.ArmorLosslessRepair.Value)
+		{
+			var previous = Settings.ArmorLosslessRepair.Value;
+			Settings.ArmorLosslessRepair.Value = armorLossless;
+			if (!RepairDatabasePatcher.ApplyFromSettings(TrainerPlugin.Logger))
+			{
+				Settings.ArmorLosslessRepair.Value = previous;
+				_lastError = "护甲无损维修写入失败，请查看 BepInEx 日志。";
+				_lastErrorTime = Time.time;
+			}
+		}
+		var firearmLossless = GUILayout.Toggle(
+			Settings.FirearmLosslessRepair.Value,
+			" 枪械无损修复（商人维修不降低耐久上限；items.json；重启服务端生效）");
+		if (firearmLossless != Settings.FirearmLosslessRepair.Value)
+		{
+			var previous = Settings.FirearmLosslessRepair.Value;
+			Settings.FirearmLosslessRepair.Value = firearmLossless;
+			if (!RepairDatabasePatcher.ApplyFromSettings(TrainerPlugin.Logger))
+			{
+				Settings.FirearmLosslessRepair.Value = previous;
+				_lastError = "枪械无损维修写入失败，请查看 BepInEx 日志。";
+				_lastErrorTime = Time.time;
+			}
+		}
 		if (GUILayout.Button($"解锁附近锁门（{FormatKeys(Settings.UnlockNearbyDoorsKey.Value)}）"))
 			UnlockNearbyDoors();
 		GUILayout.Space(8);
@@ -764,7 +763,6 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		GUILayout.Space(10);
 		GUILayout.Label("控制台命令", GUI.skin.box);
 		GUILayout.Label("trainer status");
-		GUILayout.Label("trainer combat / quest / stealth");
 		GUILayout.Label("trainer save / panel");
 	}
 
@@ -772,22 +770,25 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 	{
 		GUILayout.Label("锁定 / 瞄准", GUI.skin.box);
 		Settings.AimbotEnabled.Value = GUILayout.Toggle(Settings.AimbotEnabled.Value, " 启用锁定");
-		GUILayout.Label($"锁定部位：{TargetPartLabels[GetSelectedTargetPartIndex()]}");
-		var selectedPart = GUILayout.Toolbar(GetSelectedTargetPartIndex(), TargetPartLabels);
-		Settings.TargetPart.Value = TargetParts[Mathf.Clamp(selectedPart, 0, TargetParts.Length - 1)];
-		Settings.PreferHeadChest.Value = GUILayout.Toggle(Settings.PreferHeadChest.Value, " 优先级：头 > 胸 > 当前部位");
-		Settings.VisibleOnly.Value = GUILayout.Toggle(Settings.VisibleOnly.Value, " 只锁定可见部位");
-		GUILayout.Label($"平滑度：{Settings.Smoothness.Value:0.00}");
-		Settings.Smoothness.Value = GUILayout.HorizontalSlider(Settings.Smoothness.Value, 0.01f, 1f);
-		GUILayout.Label($"移动目标提前量：{Settings.AimLeadMultiplier.Value:0.00}×");
-		Settings.AimLeadMultiplier.Value = GUILayout.HorizontalSlider(
-			Settings.AimLeadMultiplier.Value,
-			0f,
-			2.5f);
-		GUILayout.Label($"最大锁定距离：{Settings.AimbotDistance.Value:0} m");
-		Settings.AimbotDistance.Value = GUILayout.HorizontalSlider(Settings.AimbotDistance.Value, 10f, 500f);
-		GUILayout.Label($"锁定视野半径：{Settings.FovRadius.Value:0} px");
-		Settings.FovRadius.Value = GUILayout.HorizontalSlider(Settings.FovRadius.Value, 0f, 600f);
+		using (new GUIIndentScope())
+		{
+			GUILayout.Label($"锁定部位：{TargetPartLabels[GetSelectedTargetPartIndex()]}");
+			var selectedPart = GUILayout.Toolbar(GetSelectedTargetPartIndex(), TargetPartLabels);
+			Settings.TargetPart.Value = TargetParts[Mathf.Clamp(selectedPart, 0, TargetParts.Length - 1)];
+			Settings.PreferHeadChest.Value = GUILayout.Toggle(Settings.PreferHeadChest.Value, " 优先级：头 > 胸 > 当前部位");
+			Settings.VisibleOnly.Value = GUILayout.Toggle(Settings.VisibleOnly.Value, " 只锁定可见部位");
+			GUILayout.Label($"平滑度：{Settings.Smoothness.Value:0.00}");
+			Settings.Smoothness.Value = GUILayout.HorizontalSlider(Settings.Smoothness.Value, 0.01f, 1f);
+			GUILayout.Label($"移动目标提前量：{Settings.AimLeadMultiplier.Value:0.00}×");
+			Settings.AimLeadMultiplier.Value = GUILayout.HorizontalSlider(
+				Settings.AimLeadMultiplier.Value,
+				0f,
+				2.5f);
+			GUILayout.Label($"最大锁定距离：{Settings.AimbotDistance.Value:0} m");
+			Settings.AimbotDistance.Value = GUILayout.HorizontalSlider(Settings.AimbotDistance.Value, 10f, 500f);
+			GUILayout.Label($"锁定视野半径：{Settings.FovRadius.Value:0} px");
+			Settings.FovRadius.Value = GUILayout.HorizontalSlider(Settings.FovRadius.Value, 0f, 600f);
+		}
 		GUILayout.Space(6);
 		GUILayout.Label("快捷键", GUI.skin.box);
 		DrawBindingRow("按住锁定", "aimbot", Settings.AimbotKey);
@@ -799,23 +800,29 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		GUILayout.Label("玩家 ESP", GUI.skin.box);
 		Settings.EspEnabled.Value = GUILayout.Toggle(Settings.EspEnabled.Value, " 启用玩家 ESP");
 		DrawBindingRow("开关玩家 ESP", "esp", Settings.EspKeys);
-		Settings.ShowBoxes.Value = GUILayout.Toggle(Settings.ShowBoxes.Value, " 显示玩家方框");
-		Settings.ShowSkeletons.Value = GUILayout.Toggle(Settings.ShowSkeletons.Value, " 显示玩家骨架");
-		Settings.BodyTint.Value = GUILayout.Toggle(Settings.BodyTint.Value, " 玩家身体着色");
-		Settings.XRay.Value = GUILayout.Toggle(Settings.XRay.Value, " 隔墙显示");
+		using (new GUIIndentScope())
+		{
+			Settings.ShowBoxes.Value = GUILayout.Toggle(Settings.ShowBoxes.Value, " 显示玩家方框");
+			Settings.ShowSkeletons.Value = GUILayout.Toggle(Settings.ShowSkeletons.Value, " 显示玩家骨架");
+			Settings.BodyTint.Value = GUILayout.Toggle(Settings.BodyTint.Value, " 玩家身体着色");
+			Settings.XRay.Value = GUILayout.Toggle(Settings.XRay.Value, " 隔墙显示");
+			GUILayout.Label($"边框粗细：{Settings.BoxThickness.Value:0.0}");
+			Settings.BoxThickness.Value = GUILayout.HorizontalSlider(Settings.BoxThickness.Value, 0.5f, 6f);
+			GUILayout.Label($"方框内边距：{Settings.BoxPadding.Value:0.00}");
+			Settings.BoxPadding.Value = GUILayout.HorizontalSlider(Settings.BoxPadding.Value, 0f, 0.4f);
+			GUILayout.Label($"ESP 距离：{(Settings.EspDistance.Value <= 0 ? "不限" : $"{Settings.EspDistance.Value:0} m")}");
+			Settings.EspDistance.Value = GUILayout.HorizontalSlider(Settings.EspDistance.Value, 0f, 1000f);
+		}
 		Settings.ExfilEspEnabled.Value = GUILayout.Toggle(Settings.ExfilEspEnabled.Value, " 显示撤离点");
-		Settings.ShowUnavailableExfiltrationPoints.Value = GUILayout.Toggle(
-			Settings.ShowUnavailableExfiltrationPoints.Value,
-			" 显示条件未满足 / 停用撤离点");
-		Settings.ShowTransitPoints.Value = GUILayout.Toggle(
-			Settings.ShowTransitPoints.Value,
-			" 显示转移点");
-		GUILayout.Label($"边框粗细：{Settings.BoxThickness.Value:0.0}");
-		Settings.BoxThickness.Value = GUILayout.HorizontalSlider(Settings.BoxThickness.Value, 0.5f, 6f);
-		GUILayout.Label($"方框内边距：{Settings.BoxPadding.Value:0.00}");
-		Settings.BoxPadding.Value = GUILayout.HorizontalSlider(Settings.BoxPadding.Value, 0f, 0.4f);
-		GUILayout.Label($"ESP 距离：{(Settings.EspDistance.Value <= 0 ? "不限" : $"{Settings.EspDistance.Value:0} m")}");
-		Settings.EspDistance.Value = GUILayout.HorizontalSlider(Settings.EspDistance.Value, 0f, 1000f);
+		using (new GUIIndentScope())
+		{
+			Settings.ShowUnavailableExfiltrationPoints.Value = GUILayout.Toggle(
+				Settings.ShowUnavailableExfiltrationPoints.Value,
+				" 显示条件未满足 / 停用撤离点");
+			Settings.ShowTransitPoints.Value = GUILayout.Toggle(
+				Settings.ShowTransitPoints.Value,
+				" 显示转移点");
+		}
 		GUILayout.Space(8);
 		GUILayout.Label("阵营颜色说明", GUI.skin.box);
 		GUILayout.Label("Boss：红色    邪教徒：紫色    Raider：青色");
@@ -826,47 +833,52 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 
 	private void DrawLootPage()
 	{
-		GUILayout.Label("战利品 ESP", GUI.skin.box);
-		Settings.LootEspEnabled.Value = GUILayout.Toggle(Settings.LootEspEnabled.Value, " 启用战利品标记");
+		GUILayout.Label("战利品 ESP（青色标记）", GUI.skin.box);
+		Settings.LootEspEnabled.Value = GUILayout.Toggle(Settings.LootEspEnabled.Value, " 启用战利品标记（青色）");
 		DrawBindingRow("开关战利品 ESP", "loot", Settings.LootKeys);
-		Settings.ShowLootPrices.Value = GUILayout.Toggle(Settings.ShowLootPrices.Value, " 显示估价");
-		Settings.ShowCorpses.Value = GUILayout.Toggle(Settings.ShowCorpses.Value, " 显示尸体");
-		Settings.ShowContainers.Value = GUILayout.Toggle(Settings.ShowContainers.Value, " 显示地图中的可搜索容器");
-		GUILayout.Label("名称或模板 ID 筛选（逗号分隔）");
-		Settings.LootFilter.Value = GUILayout.TextField(Settings.LootFilter.Value ?? string.Empty, 100);
-		var lootDisplayDistance = Settings.LootDistance.Value;
-		GUILayout.Label(
-			lootDisplayDistance <= 0f
-				? "战利品显示范围：不限"
-				: $"战利品显示范围：{lootDisplayDistance:0} m");
-		Settings.LootDistance.Value = GUILayout.HorizontalSlider(
-			lootDisplayDistance,
-			0f,
-			1500f);
-		GUILayout.Label("0 = 不限；只影响标记绘制，不影响全量缓存和 30 m 状态刷新。");
+		using (new GUIIndentScope())
+		{
+			Settings.ShowLootPrices.Value = GUILayout.Toggle(Settings.ShowLootPrices.Value, " 显示估价");
+			Settings.ShowCorpses.Value = GUILayout.Toggle(Settings.ShowCorpses.Value, " 显示尸体");
+			Settings.ShowContainers.Value = GUILayout.Toggle(Settings.ShowContainers.Value, " 显示地图中的可搜索容器");
+			GUILayout.Label("名称或模板 ID 筛选（逗号分隔）");
+			Settings.LootFilter.Value = GUILayout.TextField(Settings.LootFilter.Value ?? string.Empty, 100);
+			var lootDisplayDistance = Settings.LootDistance.Value;
+			GUILayout.Label(
+				lootDisplayDistance <= 0f
+					? "战利品显示范围：不限"
+					: $"战利品显示范围：{lootDisplayDistance:0} m");
+			Settings.LootDistance.Value = GUILayout.HorizontalSlider(
+				lootDisplayDistance,
+				0f,
+				1500f);
+			GUILayout.Label("0 = 不限；只影响标记绘制，不影响全量缓存和 30 m 状态刷新。");
+		}
 		GUILayout.Space(8);
-		GUILayout.Label("任务地点 / 任务物品", GUI.skin.box);
-		Settings.QuestLocations.Value = GUILayout.Toggle(Settings.QuestLocations.Value, " 启用任务地点和任务物品标记");
-		DrawBindingRow("开关任务地点", "quest", Settings.QuestKeys);
+		GUILayout.Label("任务地点 / 任务物品（独立开关）", GUI.skin.box);
 		Settings.ShowRegularQuests.Value = GUILayout.Toggle(
 			Settings.ShowRegularQuests.Value,
-			" 普通任务：紫色位置 + 青色任务物品");
+			" 启用普通任务标记（黄色：位置 / 物品 / 放置 / 人头）");
 		Settings.ShowStoryQuests.Value = GUILayout.Toggle(
 			Settings.ShowStoryQuests.Value,
-			" 剧情任务：紫色位置 + 青色任务物品");
-		Settings.ShowQuestItems.Value = GUILayout.Toggle(Settings.ShowQuestItems.Value, " 显示任务物品");
-		Settings.ShowQuestItemsInContainers.Value = GUILayout.Toggle(
-			Settings.ShowQuestItemsInContainers.Value,
-			" 显示容器内的任务物品");
-		Settings.QuestItemsActiveOnly.Value = GUILayout.Toggle(Settings.QuestItemsActiveOnly.Value, " 只显示当前任务需要的物品");
-		GUILayout.Label(
-			"当前剧情任务：" +
-			(_activeStoryQuestNames.Count == 0
-				? "无"
-				: string.Join(" / ", _activeStoryQuestNames)));
-		GUILayout.Label("剧情章节只按当前进行中的子任务生成地图标记。");
-		GUILayout.Label($"任务标记距离：{Settings.QuestDistance.Value:0} m");
-		Settings.QuestDistance.Value = GUILayout.HorizontalSlider(Settings.QuestDistance.Value, 10f, 1500f);
+			" 启用剧情任务标记（紫色：位置 / 物品 / 放置 / 人头）");
+		DrawBindingRow("同时开关普通/剧情任务", "quest", Settings.QuestKeys);
+		using (new GUIIndentScope())
+		{
+			Settings.ShowQuestItems.Value = GUILayout.Toggle(Settings.ShowQuestItems.Value, " 显示任务物品");
+			Settings.ShowQuestItemsInContainers.Value = GUILayout.Toggle(
+				Settings.ShowQuestItemsInContainers.Value,
+				" 显示容器内的任务物品");
+			Settings.QuestItemsActiveOnly.Value = GUILayout.Toggle(Settings.QuestItemsActiveOnly.Value, " 只显示当前任务需要的物品");
+			GUILayout.Label(
+				"当前剧情任务：" +
+				(_activeStoryQuestNames.Count == 0
+					? "无"
+					: string.Join(" / ", _activeStoryQuestNames)));
+			GUILayout.Label("剧情章节只按当前进行中的子任务生成地图标记。");
+			GUILayout.Label($"任务标记距离：{Settings.QuestDistance.Value:0} m");
+			Settings.QuestDistance.Value = GUILayout.HorizontalSlider(Settings.QuestDistance.Value, 10f, 1500f);
+		}
 	}
 
 	private void DrawSurvivalPage()
@@ -874,57 +886,64 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		GUILayout.Label("生存", GUI.skin.box);
 		Settings.HealthEnabled.Value = GUILayout.Toggle(Settings.HealthEnabled.Value, " 启用锁血");
 		DrawBindingRow("开关锁血", "health", Settings.HealthKeys);
-		var thresholdMode = string.Equals(
-			Settings.HealthLockMode.Value,
-			"Threshold",
-			StringComparison.OrdinalIgnoreCase);
-		var lockMode = GUILayout.Toolbar(
-			thresholdMode ? 1 : 0,
-			HealthLockModeLabels);
-		Settings.HealthLockMode.Value = lockMode == 1 ? "Threshold" : "Full";
-		thresholdMode = lockMode == 1;
-
-		if (thresholdMode)
+		using (new GUIIndentScope())
 		{
-			GUILayout.Label("达到阈值前，受击、流血和持续伤害会正常扣血；达到阈值后停止下降。");
-			for (var index = 0; index < ThresholdBodyParts.Length; index++)
+			var thresholdMode = string.Equals(
+				Settings.HealthLockMode.Value,
+				"Threshold",
+				StringComparison.OrdinalIgnoreCase);
+			var lockMode = GUILayout.Toolbar(
+				thresholdMode ? 1 : 0,
+				HealthLockModeLabels);
+			Settings.HealthLockMode.Value = lockMode == 1 ? "Threshold" : "Full";
+			thresholdMode = lockMode == 1;
+
+			if (thresholdMode)
 			{
-				var bodyPart = ThresholdBodyParts[index];
-				var maximum = _thresholdBodyPartMaximums[index];
-				var currentValue = GetConfiguredMinimumHealth(bodyPart);
-				maximum = Mathf.Max(1f, maximum);
-				currentValue = Mathf.Clamp(currentValue, 0f, maximum);
-				GUILayout.Label(
-					$"{ThresholdBodyPartLabels[index]}最低血量：{currentValue:0} / {maximum:0}");
-				var newValue = GUILayout.HorizontalSlider(
-					currentValue,
-					0f,
-					maximum);
-				SetConfiguredMinimumHealth(bodyPart, Mathf.Round(newValue));
+				var currentPlayer = Singleton<GameWorld>.Instance?.MainPlayer;
+				if (currentPlayer?.ActiveHealthController != null)
+					RefreshThresholdBodyPartMaximums(currentPlayer.ActiveHealthController);
+				GUILayout.Label("达到阈值前，受击、流血和持续伤害会正常扣血；达到阈值后停止下降。");
+				for (var index = 0; index < ThresholdBodyParts.Length; index++)
+				{
+					var bodyPart = ThresholdBodyParts[index];
+					var maximum = _thresholdBodyPartMaximums[index];
+					var currentValue = GetConfiguredMinimumHealth(bodyPart);
+					maximum = Mathf.Max(1f, maximum);
+					currentValue = Mathf.Clamp(currentValue, 0f, maximum);
+					GUILayout.Label(
+						$"{ThresholdBodyPartLabels[index]}最低血量：{currentValue:0} / {maximum:0}");
+					var newValue = GUILayout.HorizontalSlider(
+						currentValue,
+						0f,
+						maximum);
+					SetConfiguredMinimumHealth(bodyPart, Mathf.Round(newValue));
+				}
 			}
-		}
-		else
-		{
-			GUILayout.Label("完全锁血：保留当前生命值，所有来源的生命值下降都会被拦截。");
-		}
+			else
+			{
+				GUILayout.Label("完全锁血：保留当前生命值，所有来源的生命值下降都会被拦截。");
+			}
 
-		Settings.FoodWater.Value = GUILayout.Toggle(Settings.FoodWater.Value, " 水分和能量保持满值");
-		Settings.RemoveNegativeEffects.Value = GUILayout.Toggle(
-			Settings.RemoveNegativeEffects.Value,
-			" 启用负面状态分类清理");
-		using (new GUIEnabledScope(Settings.RemoveNegativeEffects.Value))
-		{
-			Settings.RemoveEnergyEffects.Value = GUILayout.Toggle(
-				Settings.RemoveEnergyEffects.Value,
-				" 能量类：脱水、力竭、慢性疲劳、低血能量");
-			Settings.RemoveBuffEffects.Value = GUILayout.Toggle(
-				Settings.RemoveBuffEffects.Value,
-				" 负面 Buff：闪光、震颤、疼痛、方向感等，保留正面药物 Buff");
-			Settings.RemoveLimbDamageEffects.Value = GUILayout.Toggle(
-				Settings.RemoveLimbDamageEffects.Value,
-				" 肢体伤害类：出血、骨折、创伤、冻伤、肌肉疼痛");
+			Settings.FoodWater.Value = GUILayout.Toggle(Settings.FoodWater.Value, " 水分和能量保持满值");
+			Settings.RemoveNegativeEffects.Value = GUILayout.Toggle(
+				Settings.RemoveNegativeEffects.Value,
+				" 禁用负面状态");
+			using (new GUIEnabledScope(Settings.RemoveNegativeEffects.Value))
+			using (new GUIIndentScope())
+			{
+				Settings.RemoveEnergyEffects.Value = GUILayout.Toggle(
+					Settings.RemoveEnergyEffects.Value,
+					" 禁用能量类：脱水、力竭、慢性疲劳、低血能量");
+				Settings.RemoveBuffEffects.Value = GUILayout.Toggle(
+					Settings.RemoveBuffEffects.Value,
+					" 禁用负面 Buff：闪光、震颤、疼痛、方向感等，保留正面药物 Buff");
+				Settings.RemoveLimbDamageEffects.Value = GUILayout.Toggle(
+					Settings.RemoveLimbDamageEffects.Value,
+					" 禁用肢体伤害类：出血、骨折、创伤、冻伤、肌肉疼痛");
+			}
+			Settings.FallDamageImmunity.Value = GUILayout.Toggle(Settings.FallDamageImmunity.Value, " 防止坠落伤害");
 		}
-		Settings.FallDamageImmunity.Value = GUILayout.Toggle(Settings.FallDamageImmunity.Value, " 防止坠落伤害");
 		Settings.InfiniteStamina.Value = GUILayout.Toggle(Settings.InfiniteStamina.Value, " 无限耐力");
 		Settings.NoMalfunctions.Value = GUILayout.Toggle(Settings.NoMalfunctions.Value, " 武器无故障");
 		GUILayout.BeginHorizontal();
@@ -951,23 +970,29 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		GUILayout.Label("全屏地图", GUI.skin.box);
 		Settings.MapEnabled.Value = GUILayout.Toggle(Settings.MapEnabled.Value, " 显示俯视地图");
 		DrawBindingRow("开关地图", "map", Settings.MapKey);
-		GUILayout.Label("地图范围：自动显示完整地图");
-		GUILayout.Label($"地图缩小倍率：{Settings.MapZoomOut.Value:0.00}×");
-		Settings.MapZoomOut.Value = GUILayout.HorizontalSlider(
-			Settings.MapZoomOut.Value,
-			1f,
-			2.5f);
-		Settings.MapTeleportEnabled.Value = GUILayout.Toggle(
-			Settings.MapTeleportEnabled.Value,
-			" 启用键盘标记传送");
-		DrawBindingRow("地图中心 / 下一个传送点", "mapmarker", Settings.MapTeleportMarkerKey);
-		DrawBindingRow("传送到标记", "mapteleport", Settings.MapTeleportExecuteKey);
-		GUILayout.Label("第一次按标记键放到地图中心；之后依次切换撤离点和转移点。");
-		GUILayout.Label("方向键连续移动标记；执行键传送到标记。地图关闭后重新打开会重置传送点遍历。");
-		using (new GUIEnabledScope(_mapTeleportOrigin.HasValue))
+		using (new GUIIndentScope())
 		{
-			if (GUILayout.Button("返回上次地图传送前位置"))
-				RestoreMapTeleportOrigin();
+			GUILayout.Label("地图范围：自动显示完整地图");
+			GUILayout.Label($"地图缩小倍率：{Settings.MapZoomOut.Value:0.00}×");
+			Settings.MapZoomOut.Value = GUILayout.HorizontalSlider(
+				Settings.MapZoomOut.Value,
+				1f,
+				2.5f);
+			Settings.MapTeleportEnabled.Value = GUILayout.Toggle(
+				Settings.MapTeleportEnabled.Value,
+				" 启用键盘标记传送");
+			using (new GUIIndentScope())
+			{
+				DrawBindingRow("地图中心 / 下一个传送点", "mapmarker", Settings.MapTeleportMarkerKey);
+				DrawBindingRow("传送到标记", "mapteleport", Settings.MapTeleportExecuteKey);
+				GUILayout.Label("第一次按标记键放到地图中心；之后依次切换撤离点和转移点。");
+				GUILayout.Label("方向键连续移动标记；执行键传送到标记。地图关闭后重新打开会重置传送点遍历。");
+				using (new GUIEnabledScope(_mapTeleportOrigin.HasValue))
+				{
+					if (GUILayout.Button("返回上次地图传送前位置"))
+						RestoreMapTeleportOrigin();
+				}
+			}
 		}
 
 		GUILayout.Space(8);
@@ -1048,7 +1073,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		DrawBindingRow("执行地图传送", "mapteleport", Settings.MapTeleportExecuteKey);
 		DrawBindingRow("开关玩家 ESP", "esp", Settings.EspKeys);
 		DrawBindingRow("开关战利品 ESP", "loot", Settings.LootKeys);
-		DrawBindingRow("开关任务地点", "quest", Settings.QuestKeys);
+		DrawBindingRow("同时开关普通/剧情任务", "quest", Settings.QuestKeys);
 		DrawBindingRow("开关锁血", "health", Settings.HealthKeys);
 		DrawBindingRow("开关夜视", "night", Settings.NightVisionKeys);
 		DrawBindingRow("解锁附近锁门", "unlockdoors", Settings.UnlockNearbyDoorsKey);
@@ -1147,7 +1172,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			"mapteleport" => "执行地图传送",
 			"esp" => "玩家 ESP",
 			"loot" => "战利品 ESP",
-			"quest" => "任务地点",
+			"quest" => "普通/剧情任务",
 			"health" => "生命保护",
 			"night" => "夜视",
 			"unlockdoors" => "解锁附近锁门",
@@ -1229,54 +1254,6 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		return value ? "开启" : "关闭";
 	}
 
-	private static void ApplyCombatPreset()
-	{
-		Settings.AimbotEnabled.Value = true;
-		Settings.EspEnabled.Value = true;
-		Settings.ShowBoxes.Value = true;
-		Settings.XRay.Value = false;
-		Settings.HealthEnabled.Value = true;
-		Settings.InfiniteStamina.Value = true;
-		Settings.NoMalfunctions.Value = true;
-		Settings.LootEspEnabled.Value = false;
-		Settings.QuestLocations.Value = false;
-		Settings.Save();
-	}
-
-	private static void ApplyQuestPreset()
-	{
-		Settings.AimbotEnabled.Value = false;
-		Settings.EspEnabled.Value = true;
-		Settings.ShowBoxes.Value = true;
-		Settings.XRay.Value = false;
-		Settings.HealthEnabled.Value = true;
-		Settings.InfiniteStamina.Value = true;
-		Settings.NoMalfunctions.Value = true;
-		Settings.LootEspEnabled.Value = true;
-		Settings.ShowQuestItems.Value = true;
-		Settings.QuestItemsActiveOnly.Value = true;
-		Settings.ShowContainers.Value = true;
-		Settings.QuestLocations.Value = true;
-		Settings.ShowRegularQuests.Value = true;
-		Settings.ShowStoryQuests.Value = true;
-		Settings.Save();
-	}
-
-	private static void ApplyStealthPreset()
-	{
-		Settings.AimbotEnabled.Value = false;
-		Settings.EspEnabled.Value = true;
-		Settings.ShowBoxes.Value = false;
-		Settings.ShowSkeletons.Value = true;
-		Settings.XRay.Value = false;
-		Settings.LootEspEnabled.Value = false;
-		Settings.QuestLocations.Value = false;
-		Settings.HealthEnabled.Value = true;
-		Settings.InfiniteStamina.Value = true;
-		Settings.NoMalfunctions.Value = true;
-		Settings.Save();
-	}
-
 	private void UpdateLocalUtilities()
 	{
 		var world = Singleton<GameWorld>.Instance;
@@ -1298,22 +1275,26 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 				physical.HandsStamina.Current = physical.HandsStamina.TotalCapacity.Value;
 		}
 
-		if (Settings.HealthEnabled.Value && Time.time >= _nextSurvivalUpdate)
+		if (Time.time >= _nextSurvivalUpdate)
 		{
 			_nextSurvivalUpdate = Time.time + 1f;
 			var health = player.ActiveHealthController;
 			if (health != null)
 			{
-				EnforceHealthThresholds(health);
-
-				if (Settings.FoodWater.Value)
+				RefreshThresholdBodyPartMaximums(health);
+				if (Settings.HealthEnabled.Value)
 				{
-					health.ChangeEnergy(1000f);
-					health.ChangeHydration(1000f);
-				}
+					EnforceHealthThresholds(health);
 
-				if (Settings.RemoveNegativeEffects.Value)
-					RemoveSelectedNegativeEffects(health);
+					if (Settings.FoodWater.Value)
+					{
+						health.ChangeEnergy(1000f);
+						health.ChangeHydration(1000f);
+					}
+
+					if (Settings.RemoveNegativeEffects.Value)
+						RemoveSelectedNegativeEffects(health);
+				}
 			}
 		}
 
@@ -1347,6 +1328,19 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		UpdateBodyTint(world, player);
 	}
 
+	private void RefreshThresholdBodyPartMaximums(ActiveHealthController health)
+	{
+		for (var index = 0; index < ThresholdBodyParts.Length; index++)
+		{
+			var bodyPart = ThresholdBodyParts[index];
+			var maximum = Mathf.Max(1f, health.GetBodyPartHealth(bodyPart).Maximum);
+			_thresholdBodyPartMaximums[index] = maximum;
+			var configured = GetConfiguredMinimumHealth(bodyPart);
+			if (configured > maximum)
+				SetConfiguredMinimumHealth(bodyPart, maximum);
+		}
+	}
+
 	private void EnforceHealthThresholds(ActiveHealthController health)
 	{
 		if (!string.Equals(
@@ -1361,7 +1355,6 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		{
 			var bodyPart = ThresholdBodyParts[index];
 			var bodyPartHealth = health.GetBodyPartHealth(bodyPart);
-			_thresholdBodyPartMaximums[index] = bodyPartHealth.Maximum;
 			var minimum = GetConfiguredMinimumHealth(bodyPart);
 			var current = bodyPartHealth.Current;
 			if (current + 0.01f >= minimum)
@@ -1772,7 +1765,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 
 	private void UpdateQuestMarkers(Player player)
 	{
-		if (!Settings.QuestLocations.Value)
+		if (!Settings.ShowRegularQuests.Value && !Settings.ShowStoryQuests.Value)
 		{
 			_questMarkers.Clear();
 			_activeStoryQuestNames.Clear();
@@ -1823,7 +1816,8 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 				_questMarkers.Add(new LootMarker(
 					label,
 					position,
-					0));
+					0,
+					Category: GetQuestZoneCategory(trigger.Id)));
 		}
 
 		foreach (var trigger in _cachedPlaceItemTriggers)
@@ -1842,7 +1836,8 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 				_questMarkers.Add(new LootMarker(
 					label,
 					position,
-					0));
+					0,
+					Category: GetQuestZoneCategory(trigger.Id)));
 		}
 	}
 
@@ -1996,6 +1991,13 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 				_regularQuestZoneIds.Contains(zoneId)) ||
 			(Settings.ShowStoryQuests.Value &&
 				_storyQuestZoneIds.Contains(zoneId));
+	}
+
+	private MarkerCategory GetQuestZoneCategory(string zoneId)
+	{
+		if (Settings.ShowStoryQuests.Value && _storyQuestZoneIds.Contains(zoneId))
+			return MarkerCategory.StoryQuest;
+		return MarkerCategory.RegularQuest;
 	}
 
 	private void CollectActiveStoryQuestLabels(
@@ -2306,7 +2308,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 
 	private void UpdateQuestItemMarkers(GameWorld world, Player player)
 	{
-		if (!Settings.QuestLocations.Value ||
+		if ((!Settings.ShowRegularQuests.Value && !Settings.ShowStoryQuests.Value) ||
 			(!Settings.ShowQuestItems.Value && !Settings.ShowQuestItemsInContainers.Value))
 		{
 			_questItemMarkers.Clear();
@@ -2477,7 +2479,8 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			0,
 			lootItem,
 			null,
-			key));
+			key,
+			GetActiveQuestItemCategory(templateId)));
 	}
 
 	private bool IsQuestItemRelevant(Item item)
@@ -2518,7 +2521,41 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			0,
 			null,
 			rootItem,
-			key));
+			key,
+			GetContainerQuestMarkerCategory(rootItem)));
+	}
+
+	private MarkerCategory GetActiveQuestItemCategory(string templateId)
+	{
+		if (Settings.ShowStoryQuests.Value &&
+			_storyQuestItemTemplates.Contains(templateId))
+		{
+			return MarkerCategory.StoryQuest;
+		}
+
+		return MarkerCategory.RegularQuest;
+	}
+
+	private MarkerCategory GetContainerQuestMarkerCategory(Item rootItem)
+	{
+		try
+		{
+			foreach (var item in rootItem.GetAllItems())
+			{
+				if (item == null || !IsQuestItemRelevant(item))
+					continue;
+
+				var category = GetActiveQuestItemCategory(item.TemplateId.ToString());
+				if (category == MarkerCategory.StoryQuest)
+					return MarkerCategory.StoryQuest;
+			}
+		}
+		catch
+		{
+			// Ignore containers whose contents cannot be enumerated.
+		}
+
+		return MarkerCategory.RegularQuest;
 	}
 
 	private void EnsureLootCache(GameWorld world, Player player)
@@ -3354,7 +3391,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 				}
 
 				var price = marker.Price >= 1000 ? $"  {marker.Price / 1000f:0.#}K" : string.Empty;
-				GUI.color = new Color(0.25f, 0.95f, 1f, 0.95f);
+				GUI.color = LootMarkerColor;
 				GUI.Label(
 					new Rect(screen.x + 8f, screen.y - 8f, 260f, 20f),
 					$"{marker.Name}{price}  {distance:0}m");
@@ -3365,27 +3402,31 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		if (Settings.ExfilEspEnabled.Value)
 			DrawExfiltrationPoints(world, localPlayer, camera);
 
-		if (Settings.QuestLocations.Value)
+		if (Settings.ShowRegularQuests.Value || Settings.ShowStoryQuests.Value)
 		{
 			foreach (var marker in _questItemMarkers)
 			{
+				if (!ShouldDrawMarker(marker))
+					continue;
 				var screen = WorldToScreen(camera, marker.Position);
 				if (screen == Vector2.zero)
 					continue;
 
 				var distance = Vector3.Distance(localPlayer.Transform.Original.position, marker.Position);
-				GUI.color = new Color(0.25f, 0.95f, 1f, 0.95f);
+				GUI.color = GetMarkerColor(marker);
 				GUI.Label(new Rect(screen.x + 8f, screen.y - 8f, 360f, 20f), $"{marker.Name}  {distance:0}m");
 			}
 
 			foreach (var marker in _questMarkers)
 			{
+				if (!ShouldDrawMarker(marker))
+					continue;
 				var screen = WorldToScreen(camera, marker.Position);
 				if (screen == Vector2.zero)
 					continue;
 
 				var distance = Vector3.Distance(localPlayer.Transform.Original.position, marker.Position);
-				GUI.color = new Color(1f, 0.25f, 0.95f, 0.95f);
+				GUI.color = GetMarkerColor(marker);
 				GUI.Label(new Rect(screen.x + 8f, screen.y - 8f, 260f, 20f), $"{marker.Name}  {distance:0}m");
 			}
 			GUI.color = oldColor;
@@ -3443,6 +3484,8 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 
 		foreach (var marker in _lootMarkers)
 		{
+			if (!ShouldDrawMarker(marker))
+				continue;
 			var distance = Vector3.Distance(
 				localPlayer.Transform.Original.position,
 				marker.Position);
@@ -3455,25 +3498,29 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			var screen = MapWorldToScreen(marker.Position);
 			if (screen == Vector2.zero)
 				continue;
-			GUI.color = new Color(0.2f, 0.95f, 1f, 0.95f);
+			GUI.color = LootMarkerColor;
 			GUI.Label(new Rect(screen.x + 4f, screen.y - 8f, 230f, 18f), marker.Name);
 		}
 
 		foreach (var marker in _questItemMarkers)
 		{
+			if (!ShouldDrawMarker(marker))
+				continue;
 			var screen = MapWorldToScreen(marker.Position);
 			if (screen == Vector2.zero)
 				continue;
-			GUI.color = new Color(0.2f, 0.95f, 1f, 0.95f);
+			GUI.color = GetMarkerColor(marker);
 			GUI.Label(new Rect(screen.x + 4f, screen.y - 8f, 320f, 18f), marker.Name);
 		}
 
 		foreach (var marker in _questMarkers)
 		{
+			if (!ShouldDrawMarker(marker))
+				continue;
 			var screen = MapWorldToScreen(marker.Position);
 			if (screen == Vector2.zero)
 				continue;
-			GUI.color = new Color(1f, 0.2f, 0.95f, 0.95f);
+			GUI.color = GetMarkerColor(marker);
 			GUI.Label(new Rect(screen.x + 4f, screen.y - 8f, 230f, 18f), marker.Name);
 		}
 
@@ -4493,13 +4540,42 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		Legs
 	}
 
+	private enum MarkerCategory
+	{
+		Loot,
+		RegularQuest,
+		StoryQuest
+	}
+
+	private static bool ShouldDrawMarker(LootMarker marker)
+	{
+		return marker.Category switch
+		{
+			MarkerCategory.Loot => Settings.LootEspEnabled.Value,
+			MarkerCategory.RegularQuest => Settings.ShowRegularQuests.Value,
+			MarkerCategory.StoryQuest => Settings.ShowStoryQuests.Value,
+			_ => false
+		};
+	}
+
+	private static Color GetMarkerColor(LootMarker marker)
+	{
+		return marker.Category switch
+		{
+			MarkerCategory.RegularQuest => RegularQuestMarkerColor,
+			MarkerCategory.StoryQuest => StoryQuestMarkerColor,
+			_ => LootMarkerColor
+		};
+	}
+
 	private sealed record LootMarker(
 		string Name,
 		Vector3 Position,
 		int Price,
 		EFT.Interactive.LootItem? Source = null,
 		Item? RootItem = null,
-		string Key = "");
+		string Key = "",
+		MarkerCategory Category = MarkerCategory.Loot);
 	private sealed record CachedLootContainer(Item RootItem, Transform Transform);
 
 	private sealed class GUIEnabledScope : IDisposable
@@ -4515,6 +4591,22 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		public void Dispose()
 		{
 			GUI.enabled = _previous;
+		}
+	}
+
+	private sealed class GUIIndentScope : IDisposable
+	{
+		public GUIIndentScope()
+		{
+			GUILayout.BeginHorizontal();
+			GUILayout.Space(18f);
+			GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
+		}
+
+		public void Dispose()
+		{
+			GUILayout.EndVertical();
+			GUILayout.EndHorizontal();
 		}
 	}
 }

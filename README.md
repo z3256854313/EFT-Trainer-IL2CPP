@@ -1,7 +1,7 @@
 # EFT Trainer IL2CPP
 
 适用于自建离线 SPT / EFT 环境的 BepInEx IL2CPP 插件，当前版本为
-`1.19.0`。项目源自
+`1.20.0`。项目源自
 [sailro/EscapeFromTarkov-Trainer](https://github.com/sailro/EscapeFromTarkov-Trainer)，
 但本仓库的当前插件、中文面板和功能集已与旧版托管训练器不同，不能把旧版
 功能列表直接套用到本版本。
@@ -34,7 +34,7 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 ## 当前状态
 
 - 插件名：`EFT Trainer IL2CPP`
-- 插件版本：`1.19.0`
+- 插件版本：`1.20.0`
 - 目标环境：EFT `1.3.5.48982` + SPT `5.0.0 RELEASE` IL2CPP + BepInEx IL2CPP
 - 面板：中文七页式游戏内界面
 - 构建验证：使用 EFT 1.3.5.48982 正式版 Interop 程序集构建通过，0 警告、0 错误
@@ -90,18 +90,22 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 
 - 按物品名称片段或模板 ID 筛选战利品，可显示估价。
 - 显示尸体、可搜索容器和地图中的战利品。
-- 可显示普通任务和剧情任务的踩点、放置地点及任务物品。
+- 战利品标记统一为青色；普通任务标记统一为黄色；剧情任务标记统一为紫色。
+- 战利品、普通任务、剧情任务使用三个独立开关，不再共用总开关。
+- 可显示普通任务和剧情任务的踩点、放置地点、任务物品及任务目标。
 - 支持只显示当前进行中任务需要的物品。
 - 可显示未搜索容器中的相关任务物品。
-- 任务地点使用紫色，任务物品使用青色；普通任务和剧情任务可独立开关。
+- 按住 `Ctrl` 时，任务目标旁才显示“跳过”按钮；松开后隐藏。
 
 ### 生存与视觉
 
 - 两种锁血模式：
   - 完全锁血：保留当前生命值，拦截本地玩家受到的伤害。
   - 阈值锁血：允许正常扣血、流血和持续伤害，直到七个身体部位分别达到设定下限。
+- 完全锁血 / 阈值锁血、启用或关闭锁血均立即生效，可在主菜单或任何战局中切换。
+- 阈值滑条上限读取角色各身体部位的实际最大生命值，不再固定为 100。
 - 水分和能量保持满值。
-- 可分别清理能量类负面状态、负面 Buff 和肢体伤害效果，保留正面药物效果。
+- 可分别禁用能量类负面状态、负面 Buff 和肢体伤害效果，保留正面药物效果。
 - 防止坠落伤害、无限耐力、武器无故障。
 - 保存当前位置并传送。
 - 夜视、防闪光 / 防眼部灼伤、去面罩遮挡。
@@ -128,9 +132,17 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 - 点击数量后向 SPT Commando 发送 `spt give <模板ID> <数量>`。
 - Commando 不可用时会把完整命令复制到剪贴板。
 - 任务和剧情专用物品不显示 Get Item。
-- 任务详情提供跳过并领取奖励按钮。
+- 任务详情按住 `Ctrl` 时显示目标级跳过按钮。
 - 可解锁跳蚤市场。
-- 提供战斗、任务和潜行三套一键预设。
+- 护甲无损修复：将 `SPT_Runtime\SPT_Data\database\globals.json` 中
+  `config.ArmorMaterials.<材质>.MinRepairDegradation` 与
+  `MaxRepairDegradation` 清零，使商人维修不会降低护甲耐久上限。
+- 枪械无损修复：将 `SPT_Runtime\SPT_Data\database\templates\items.json`
+  中枪械模板的 `_props.MinRepairDegradation` 与 `MaxRepairDegradation`
+  清零，使商人维修不会降低枪械耐久上限。
+- 两项无损修复只减少商人维修造成的耐久上限损耗，不会直接恢复当前耐久，
+  也不会修改维修包自身的损耗参数；需要重启 SPT 服务端后生效。
+- 关闭对应无损修复开关时，会按插件保存的原始值恢复数据库字段。
 
 ## 快捷键
 
@@ -145,16 +157,13 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 | 执行地图传送 | `]` |
 | 解锁附近锁门 | 小键盘 `.` |
 
-玩家 ESP、战利品 ESP、任务地点、锁血和夜视也可以绑定快捷键；每个功能最多
-绑定三个键。
+玩家 ESP、战利品 ESP、普通/剧情任务标记、锁血和夜视也可以绑定快捷键；
+每个功能最多绑定三个键。
 
 游戏控制台支持：
 
 ```text
 trainer status
-trainer combat
-trainer quest
-trainer stealth
 trainer save
 trainer panel
 ```
@@ -228,6 +237,7 @@ Sebastien Lebreton 及原项目贡献者所有。
 
 详细变更和实现说明：
 
+- [1.20.0 面板整理、独立任务标记与无损修复](docs/RELEASE-1.20.0.md)
 - [1.19.0 正式版适配与新手安装说明](docs/RELEASE-1.19.0.md)
 - [1.18.4 发布与新手安装说明](docs/RELEASE-1.18.4.md)
 - [IL2CPP 插件说明](docs/IL2CPP-PLUGIN.md)

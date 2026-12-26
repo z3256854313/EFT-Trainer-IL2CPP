@@ -22,19 +22,11 @@ internal static class HealthLockPatch
 
 	internal static void SyncEnabled()
 	{
-		var enabled = TrainerPlugin.Settings.HealthEnabled.Value;
-		if (enabled == _patchesActive)
-			return;
-
-		if (!enabled)
-		{
-			RemovePatches();
-			_patchesActive = false;
-			_logger?.LogInfo("Health-lock Harmony patches removed.");
-			return;
-		}
-
-		ApplyPatches();
+		// Keep the damage hooks installed for the whole process lifetime.
+		// The enabled flag and lock mode are checked on every damage call, so
+		// switching in the lobby or in any raid takes effect immediately.
+		if (!_patchesActive)
+			ApplyPatches();
 		_patchesActive = PatchedMethods.Count > 0;
 	}
 

@@ -14,6 +14,7 @@ internal static class QuestObjectivePatch
 	private const string LegacySkipButtonName = "EFT_Trainer_SkipObjective";
 	private const string SkipButtonNamePrefix = "EFT_Trainer_SkipObjective_";
 	private static Harmony? _harmony;
+	private static readonly List<DefaultUIButton> SkipButtons = [];
 
 	public static void Apply(ManualLogSource logger)
 	{
@@ -80,6 +81,27 @@ internal static class QuestObjectivePatch
 		skipButton.OnClick.RemoveAllListeners();
 		System.Action action = () => SkipObjective(questController, quest, condition, skipButton);
 		skipButton.OnClick.AddListener(action);
+		if (!SkipButtons.Contains(skipButton))
+			SkipButtons.Add(skipButton);
+		UpdateVisibility();
+	}
+
+	internal static void UpdateVisibility()
+	{
+		var show = TrainerPlugin.Settings.QuestSkipEnabled.Value &&
+			(Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
+		for (var index = SkipButtons.Count - 1; index >= 0; index--)
+		{
+			var button = SkipButtons[index];
+			if (button == null)
+			{
+				SkipButtons.RemoveAt(index);
+				continue;
+			}
+
+			if (button.gameObject.activeSelf != show)
+				button.gameObject.SetActive(show);
+		}
 	}
 
 	private static void SkipObjective(

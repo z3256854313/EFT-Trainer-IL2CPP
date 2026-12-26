@@ -49,7 +49,6 @@ internal sealed class TrainerSettings
 	public ConfigEntry<bool> ShowQuestItemsInContainers { get; }
 	public ConfigEntry<bool> QuestItemsActiveOnly { get; }
 	public ConfigEntry<bool> ShowContainers { get; }
-	public ConfigEntry<bool> QuestLocations { get; }
 	public ConfigEntry<bool> ShowRegularQuests { get; }
 	public ConfigEntry<bool> ShowStoryQuests { get; }
 	public ConfigEntry<float> QuestDistance { get; }
@@ -68,6 +67,8 @@ internal sealed class TrainerSettings
 	public ConfigEntry<bool> GetItemMenuEnabled { get; }
 	public ConfigEntry<bool> QuestSkipEnabled { get; }
 	public ConfigEntry<bool> UnlockFleaMarket { get; }
+	public ConfigEntry<bool> ArmorLosslessRepair { get; }
+	public ConfigEntry<bool> FirearmLosslessRepair { get; }
 	public ConfigEntry<string> EspKeys { get; }
 	public ConfigEntry<string> LootKeys { get; }
 	public ConfigEntry<string> QuestKeys { get; }
@@ -124,7 +125,6 @@ internal sealed class TrainerSettings
 		ShowQuestItemsInContainers = config.Bind("LootESP", "ShowQuestItemsInContainers", false, "Show containers holding relevant quest items as quest markers.");
 		QuestItemsActiveOnly = config.Bind("LootESP", "QuestItemsActiveOnly", true, "Only show quest items required by currently unfinished quest objectives.");
 		ShowContainers = config.Bind("LootESP", "ShowContainers", true, "Show searchable world loot containers.");
-		QuestLocations = config.Bind("Quests", "ShowLocations", false, "Enable markers for started-quest locations and active quest items.");
 		ShowRegularQuests = config.Bind("Quests", "ShowRegularQuests", true, "Show regular quest locations and quest items.");
 		ShowStoryQuests = config.Bind("Quests", "ShowStoryQuests", true, "Show story quest locations and story quest items.");
 		QuestDistance = config.Bind("Quests", "MaximumDistance", 500f, new ConfigDescription("Maximum quest marker distance.", new AcceptableValueRange<float>(1f, 2000f)));
@@ -145,11 +145,21 @@ internal sealed class TrainerSettings
 			"GetItemMenu",
 			true,
 			"Show Get Item outside raids only. Quest and story items are excluded.");
-		QuestSkipEnabled = config.Bind("Convenience", "QuestSkipButton", true, "Show a skip/complete button for the selected trader quest.");
+		QuestSkipEnabled = config.Bind("Convenience", "QuestSkipButton", true, "Show the per-objective skip button only while Ctrl is held.");
 		UnlockFleaMarket = config.Bind("Convenience", "UnlockFleaMarket", true, "Raise profile experience to the flea market level and enable flea rating.");
+		ArmorLosslessRepair = config.Bind(
+			"Repair",
+			"ArmorLossless",
+			false,
+			"Set Min/MaxRepairDegradation to zero for every armor material in globals.json so trader repair does not reduce the durability ceiling. Restart SPT Server to reload.");
+		FirearmLosslessRepair = config.Bind(
+			"Repair",
+			"FirearmLossless",
+			false,
+			"Set Min/MaxRepairDegradation to zero for every firearm template in items.json so trader repair does not reduce the durability ceiling. Restart SPT Server to reload.");
 		EspKeys = config.Bind("Hotkeys", "PlayerESP", string.Empty, "Up to three keys for the player ESP toggle, comma-separated.");
 		LootKeys = config.Bind("Hotkeys", "LootESP", string.Empty, "Up to three keys for the loot ESP toggle, comma-separated.");
-		QuestKeys = config.Bind("Hotkeys", "QuestLocations", string.Empty, "Up to three keys for the quest-location toggle, comma-separated.");
+		QuestKeys = config.Bind("Hotkeys", "QuestLocations", string.Empty, "Up to three keys to toggle both regular and story quest markers, comma-separated.");
 		HealthKeys = config.Bind("Hotkeys", "Health", string.Empty, "Up to three keys for the health-lock toggle, comma-separated.");
 		NightVisionKeys = config.Bind("Hotkeys", "NightVision", string.Empty, "Up to three keys for the night-vision toggle, comma-separated.");
 		UnlockNearbyDoorsKey = config.Bind("Hotkeys", "UnlockNearbyDoors", "KeypadPeriod", "Unlock locked world doors within about 2.24 metres of the local player.");
