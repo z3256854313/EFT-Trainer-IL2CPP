@@ -21,6 +21,9 @@ internal sealed record InstallResult(
 internal sealed class ReleaseInstaller
 {
 	internal const string RepositoryUrl = "https://github.com/z3256854313/EFT-Trainer-IL2CPP";
+	internal const string LatestReleasePageUrl =
+		"https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest";
+	private const string LatestPackageName = "EFT-Trainer-Latest.zip";
 	internal const string LatestPackageUrl =
 		"https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-Trainer-Latest.zip";
 
@@ -34,6 +37,7 @@ internal sealed class ReleaseInstaller
 	];
 
 	private static readonly HttpClient HttpClient = CreateHttpClient();
+	private static readonly HttpClient NoRedirectHttpClient = CreateNoRedirectHttpClient();
 	private static readonly JsonSerializerOptions JsonOptions = new()
 	{
 		PropertyNameCaseInsensitive = true
@@ -56,8 +60,15 @@ internal sealed class ReleaseInstaller
 		try
 		{
 			var packagePath = Path.Combine(tempRoot, "EFT-Trainer-Latest.zip");
-			log?.Invoke($"正在连接 GitHub：{LatestPackageUrl}");
-			await DownloadFileAsync(packagePath, progress, cancellationToken);
+			log?.Invoke($"正在检查 GitHub 最新 Release：{LatestReleasePageUrl}");
+			var latestRelease = await ResolveLatestReleaseAsync(cancellationToken);
+			log?.Invoke(
+				$"发现最新 Release {latestRelease.TagName}，正在下载：{latestRelease.DownloadUrl}");
+			await DownloadFileAsync(
+				packagePath,
+				latestRelease.DownloadUrl,
+				progress,
+				cancellationToken);
 
 			var extractPath = Path.Combine(tempRoot, "package");
 			Directory.CreateDirectory(extractPath);
@@ -249,14 +260,16 @@ internal sealed class ReleaseInstaller
 
 	private static async Task DownloadFileAsync(
 		string destinationPath,
+		string downloadUrl,
 		IProgress<DownloadProgress>? progress,
 		CancellationToken cancellationToken)
 	{
-		using var request = new HttpRequestMessage(HttpMethod.Get, LatestPackageUrl);
-		request.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue
+		using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
+		request.Headers.CacheControl = new()
 		{
 			NoCache = true
 		};
+		request.Headers.Accept.ParseAdd("application/octet-stream");
 		using var response = await HttpClient.SendAsync(
 			request,
 			HttpCompletionOption.ResponseHeadersRead,
@@ -282,6 +295,43 @@ internal sealed class ReleaseInstaller
 			receivedBytes += read;
 			progress?.Report(new DownloadProgress(receivedBytes, totalBytes));
 		}
+	}
+
+	private static async Task<LatestReleaseAsset> ResolveLatestReleaseAsync(
+		CancellationToken cancellationToken)
+	{
+		var cacheBuster = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+		var requestUrl = $"{LatestReleasePageUrl}?cacheBust={cacheBuster}";
+		using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+		request.Headers.CacheControl = new()
+		{
+			NoCache = true
+		};
+		request.Headers.Accept.ParseAdd("text/html");
+
+		using var response = await NoRedirectHttpClient.SendAsync(
+			request,
+			HttpCompletionOption.ResponseHeadersRead,
+			cancellationToken);
+		if ((int)response.StatusCode is < 300 or >= 400)
+			response.EnsureSuccessStatusCode();
+
+		var location = response.Headers.Location
+			?? throw new InvalidDataException("GitHub 最新 Release 响应缺少重定向地址。");
+		var tagName = location.AbsolutePath
+			.TrimEnd('/')
+			.Split('/', StringSplitOptions.RemoveEmptyEntries)
+			.LastOrDefault();
+		if (string.IsNullOrWhiteSpace(tagName) ||
+			!tagName.StartsWith('v'))
+		{
+			throw new InvalidDataException(
+				$"无法从 GitHub 最新 Release 地址解析版本标签：{location}");
+		}
+
+		var downloadUrl =
+			$"{RepositoryUrl}/releases/download/{Uri.EscapeDataString(tagName)}/{LatestPackageName}";
+		return new LatestReleaseAsset(tagName, downloadUrl);
 	}
 
 	private static void ExtractSafely(string archivePath, string destinationDirectory)
@@ -340,9 +390,25 @@ internal sealed class ReleaseInstaller
 		};
 		client.DefaultRequestHeaders.UserAgent.ParseAdd(
 			"EFT-Trainer-Downloader/1.1 (+https://github.com/z3256854313/EFT-Trainer-IL2CPP)");
-		client.DefaultRequestHeaders.Accept.ParseAdd("application/octet-stream");
 		return client;
 	}
+
+	private static HttpClient CreateNoRedirectHttpClient()
+	{
+		var handler = new HttpClientHandler
+		{
+			AllowAutoRedirect = false
+		};
+		var client = new HttpClient(handler)
+		{
+			Timeout = TimeSpan.FromMinutes(2)
+		};
+		client.DefaultRequestHeaders.UserAgent.ParseAdd(
+			"EFT-Trainer-Downloader/1.1 (+https://github.com/z3256854313/EFT-Trainer-IL2CPP)");
+		return client;
+	}
+
+	private sealed record LatestReleaseAsset(string TagName, string DownloadUrl);
 
 	private sealed class ReleaseManifest
 	{
