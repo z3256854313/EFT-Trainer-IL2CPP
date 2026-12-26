@@ -9,7 +9,7 @@ public sealed class TrainerPlugin : BasePlugin
 {
 	public const string PluginGuid = "com.local.efttrainer.il2cpp";
 	public const string PluginName = "EFT Trainer IL2CPP";
-	public const string PluginVersion = "1.18.0";
+	public const string PluginVersion = "1.18.4";
 
 	internal static ManualLogSource Logger { get; private set; } = null!;
 	internal static TrainerSettings Settings { get; private set; } = null!;

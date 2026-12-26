@@ -38,8 +38,9 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		"右腿"
 	];
 	private readonly float[] _thresholdBodyPartMaximums = [100f, 100f, 100f, 100f, 100f, 100f, 100f];
-	private static readonly int[] GetItemQuantities = [1, 3, 5, 10, 100, 10000, 50000, 1000000];
+	private static readonly int[] GetItemQuantities = [1, 3, 5, 10, 250, 100000, 1000000];
 	private const string CommandoDialogueId = "6723fd51c5924c57ce0ca01e";
+	private const string ArenaCapturerQuestId = "67229c47297a7399d80b50ce";
 	private const float LootSpatialCellSize = 30f;
 	private const float NearbyLootRadius = 30f;
 	private const float MapBoundsRetryInterval = 1f;
@@ -1886,6 +1887,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		foreach (var questData in profile.QuestsData)
 		{
 			if (questData?.Status != EQuestStatus.Started ||
+				IsUnsupportedMapQuest(questData.Template) ||
 				questData.Quest == null ||
 				!_watchedQuests.Add(questData.Quest))
 				continue;
@@ -1952,6 +1954,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		foreach (var questData in profile.QuestsData)
 		{
 			if (questData?.Status != EQuestStatus.Started ||
+				IsUnsupportedMapQuest(questData.Template) ||
 				questData.Template?.Conditions == null)
 				continue;
 
@@ -2008,6 +2011,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		foreach (var storyQuestData in profile.QuestsData)
 		{
 			if (storyQuestData?.Status != EQuestStatus.Started ||
+				IsUnsupportedMapQuest(storyQuestData.Template) ||
 				storyQuestData.Template?.IsMainQuest != true ||
 				storyQuestData.Quest == null ||
 				storyQuestData.Template.Conditions == null ||
@@ -2059,6 +2063,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 					var targetData = FindQuestStatusData(profile, targetId);
 					if (targetData?.Status == EQuestStatus.Started &&
 						targetData.Quest != null &&
+						!IsUnsupportedMapQuest(targetData.Template) &&
 						targetData.Template?.Conditions != null &&
 						targetData.Template.Conditions.TryGetValue(
 							EQuestStatus.AvailableForFinish,
@@ -2115,6 +2120,16 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		}
 
 		return null;
+	}
+
+	private static bool IsUnsupportedMapQuest(QuestTemplate? template)
+	{
+		if (string.Equals(template?.Id, ArenaCapturerQuestId, StringComparison.OrdinalIgnoreCase) ||
+			string.Equals(template?.TemplateId, ArenaCapturerQuestId, StringComparison.OrdinalIgnoreCase))
+			return true;
+
+		var arenaLocationIds = template?.arenaLocationIds;
+		return arenaLocationIds != null && arenaLocationIds.Length > 0;
 	}
 
 	private static void CollectConditionZones(
@@ -2813,7 +2828,9 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 
 		foreach (var questData in profile.QuestsData)
 		{
-			if (questData?.Status != EQuestStatus.Started || questData.Template?.Conditions == null)
+			if (questData?.Status != EQuestStatus.Started ||
+				IsUnsupportedMapQuest(questData.Template) ||
+				questData.Template?.Conditions == null)
 				continue;
 
 			var quest = questData.Quest;

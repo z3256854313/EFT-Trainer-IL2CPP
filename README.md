@@ -1,7 +1,7 @@
 # EFT Trainer IL2CPP
 
 适用于自建离线 SPT / EFT 环境的 BepInEx IL2CPP 插件，当前版本为
-`1.18.0`。项目源自
+`1.18.4`。项目源自
 [sailro/EscapeFromTarkov-Trainer](https://github.com/sailro/EscapeFromTarkov-Trainer)，
 但本仓库的当前插件、中文面板和功能集已与旧版托管训练器不同，不能把旧版
 功能列表直接套用到本版本。
@@ -17,9 +17,10 @@
 https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-Trainer-Downloader.exe
 ```
 
-运行后选择包含 `EscapeFromTarkov.exe` 和 `BepInEx` 的 EFT / SPT 根目录，点击
-“下载并安装最新版”。下载器会读取最新 Release、校验 SHA-256、备份旧 DLL，
-再安装到 `BepInEx\plugins\TrainerIL2CPP`。
+推荐流程是先通过 SPT 启动器进入游戏一次，等 BepInEx 生成 Interop 后完全退出
+游戏、服务端和启动器，再运行下载器。下载器会自动定位常见的 EFT / SPT 根目录；
+环境检查通过后会直接读取最新 Release、校验 SHA-256、备份旧 DLL，并安装到
+`BepInEx\plugins\TrainerIL2CPP`。未自动定位时可点击“浏览”选择根目录。
 
 也可以无界面安装：
 
@@ -32,7 +33,7 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 ## 当前状态
 
 - 插件名：`EFT Trainer IL2CPP`
-- 插件版本：`1.18.0`
+- 插件版本：`1.18.4`
 - 目标环境：与本插件兼容的 EFT 1.3 IL2CPP + BepInEx IL2CPP
 - 面板：中文七页式游戏内界面
 - 构建验证：使用本机 EFT 1.3 Interop 程序集构建通过，0 警告、0 错误
@@ -121,7 +122,7 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 
 - 原生右键菜单 `Get Item`，仅在对局外且 SocialNetwork 已初始化时可用。
 - Get Item 子菜单提供数量：
-  `1 / 3 / 5 / 10 / 100 / 10000 / 50000 / 1000000`。
+  `1 / 3 / 5 / 10 / 250 / 100000 / 1000000`。
 - 点击数量后向 SPT Commando 发送 `spt give <模板ID> <数量>`。
 - Commando 不可用时会把完整命令复制到剪贴板。
 - 任务和剧情专用物品不显示 Get Item。
@@ -225,6 +226,7 @@ Sebastien Lebreton 及原项目贡献者所有。
 
 详细变更和实现说明：
 
+- [1.18.4 发布与新手安装说明](docs/RELEASE-1.18.4.md)
 - [IL2CPP 插件说明](docs/IL2CPP-PLUGIN.md)
 - [锁定与 ESP 修改](docs/AIM-ESP-CHANGES.md)
 - [功能范围](docs/FEATURE-SCOPE.md)

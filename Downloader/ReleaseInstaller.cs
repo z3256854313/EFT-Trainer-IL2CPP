@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -25,6 +26,12 @@ internal sealed class ReleaseInstaller
 
 	private const string PluginFileName = "TrainerIL2CPP.dll";
 	private const string ManifestFileName = "release.json";
+	private static readonly string[] EftProcessNames =
+	[
+		"EscapeFromTarkov",
+		"SPT.Server",
+		"SPT.Launcher"
+	];
 
 	private static readonly HttpClient HttpClient = CreateHttpClient();
 	private static readonly JsonSerializerOptions JsonOptions = new()
@@ -39,6 +46,7 @@ internal sealed class ReleaseInstaller
 		CancellationToken cancellationToken = default)
 	{
 		var normalizedRoot = ValidateEftRoot(eftRoot);
+		EnsureGameClosed();
 		var tempRoot = Path.Combine(
 			Path.GetTempPath(),
 			"EFT-Trainer-Downloader",
@@ -163,11 +171,25 @@ internal sealed class ReleaseInstaller
 			Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
 			"EscapeFromTarkov"));
 
-		return candidates
+		var normalizedCandidates = candidates
 			.Select(TryNormalizePath)
 			.Where(path => path != null)
 			.Distinct(StringComparer.OrdinalIgnoreCase)
-			.FirstOrDefault();
+			.Cast<string>();
+		foreach (var candidate in normalizedCandidates)
+		{
+			try
+			{
+				ValidateEftRoot(candidate);
+				return candidate;
+			}
+			catch
+			{
+				// Keep looking for an installation that completed its first BepInEx run.
+			}
+		}
+
+		return null;
 	}
 
 	public static string ValidateEftRoot(string eftRoot)
@@ -181,8 +203,48 @@ internal sealed class ReleaseInstaller
 			throw new DirectoryNotFoundException("所选目录中没有 EscapeFromTarkov.exe。");
 		if (!Directory.Exists(Path.Combine(normalizedRoot, "BepInEx")))
 			throw new DirectoryNotFoundException("所选目录中缺少 BepInEx。请先安装兼容的 BepInEx IL2CPP。");
+		if (!File.Exists(Path.Combine(
+			normalizedRoot,
+			"BepInEx",
+			"core",
+			"BepInEx.Unity.IL2CPP.dll")))
+		{
+			throw new DirectoryNotFoundException(
+				"所选目录不是完整的 BepInEx IL2CPP 环境，缺少 BepInEx\\core\\BepInEx.Unity.IL2CPP.dll。");
+		}
+		if (!File.Exists(Path.Combine(
+			normalizedRoot,
+			"BepInEx",
+			"interop",
+			"Assembly-CSharp.dll")))
+		{
+			throw new InvalidOperationException(
+				"尚未检测到首次运行生成的 BepInEx Interop。请先通过 SPT 启动器进入一次游戏，正常退出游戏、服务端和启动器后再运行本下载器。");
+		}
 
 		return normalizedRoot;
+	}
+
+	public static void EnsureGameClosed()
+	{
+		var running = new List<string>();
+		foreach (var processName in EftProcessNames)
+		{
+			var processes = Process.GetProcessesByName(processName);
+			if (processes.Length == 0)
+				continue;
+
+			running.Add(processName + ".exe");
+			foreach (var process in processes)
+				process.Dispose();
+		}
+
+		if (running.Count > 0)
+		{
+			throw new InvalidOperationException(
+				$"检测到以下进程仍在运行：{string.Join("、", running.Distinct(StringComparer.OrdinalIgnoreCase))}。" +
+				"请先完全退出游戏、SPT 服务端和启动器，然后重新运行下载器。");
+		}
 	}
 
 	private static async Task DownloadFileAsync(
@@ -277,7 +339,7 @@ internal sealed class ReleaseInstaller
 			Timeout = TimeSpan.FromMinutes(10)
 		};
 		client.DefaultRequestHeaders.UserAgent.ParseAdd(
-			"EFT-Trainer-Downloader/1.0 (+https://github.com/z3256854313/EFT-Trainer-IL2CPP)");
+			"EFT-Trainer-Downloader/1.1 (+https://github.com/z3256854313/EFT-Trainer-IL2CPP)");
 		client.DefaultRequestHeaders.Accept.ParseAdd("application/octet-stream");
 		return client;
 	}

@@ -53,7 +53,7 @@ internal sealed class MainForm : Form
 
 		var description = new Label
 		{
-			Text = "自动下载 GitHub 最新版，校验 SHA-256，备份旧 DLL 并安装到 BepInEx。",
+			Text = "首次进入游戏一次并完全退出后，自动下载最新版、校验 SHA-256、备份旧 DLL 并安装。",
 			AutoSize = true,
 			ForeColor = Color.DimGray,
 			Margin = new Padding(0, 0, 0, 18)
@@ -155,11 +155,34 @@ internal sealed class MainForm : Form
 		{
 			_eftRootText.Text = detected;
 			AppendLog($"已自动找到 EFT / SPT 目录：{detected}");
+			_ = AutoInstallDetectedAsync();
 		}
 		else
 		{
-			AppendLog("没有自动找到 EFT / SPT 目录，请点击“浏览”选择游戏根目录。");
+			AppendLog("没有自动找到已完成首次运行的 EFT / SPT 目录，请先进入一次游戏并退出，或点击“浏览”手动选择。");
 		}
+	}
+
+	private async Task AutoInstallDetectedAsync()
+	{
+		await Task.Delay(800);
+		if (IsDisposed)
+			return;
+
+		try
+		{
+			ReleaseInstaller.ValidateEftRoot(_eftRootText.Text);
+			ReleaseInstaller.EnsureGameClosed();
+		}
+		catch (Exception exception)
+		{
+			AppendLog("暂未自动安装：" + exception.Message);
+			_statusLabel.Text = "等待游戏首次运行并退出";
+			return;
+		}
+
+		AppendLog("环境检查通过，自动开始下载并安装最新版。");
+		await BeginInstallAsync();
 	}
 
 	private void BrowseButtonOnClick(object? sender, EventArgs e)
@@ -179,6 +202,11 @@ internal sealed class MainForm : Form
 
 	private async void InstallButtonOnClick(object? sender, EventArgs e)
 	{
+		await BeginInstallAsync();
+	}
+
+	private async Task BeginInstallAsync()
+	{
 		if (_cancellation != null)
 		{
 			_cancellation.Cancel();
@@ -188,6 +216,7 @@ internal sealed class MainForm : Form
 		try
 		{
 			ReleaseInstaller.ValidateEftRoot(_eftRootText.Text);
+			ReleaseInstaller.EnsureGameClosed();
 		}
 		catch (Exception exception)
 		{

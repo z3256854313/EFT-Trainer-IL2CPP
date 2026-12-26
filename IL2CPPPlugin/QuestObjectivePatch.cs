@@ -11,6 +11,8 @@ namespace TrainerIL2CPP;
 
 internal static class QuestObjectivePatch
 {
+	private const string LegacySkipButtonName = "EFT_Trainer_SkipObjective";
+	private const string SkipButtonNamePrefix = "EFT_Trainer_SkipObjective_";
 	private static Harmony? _harmony;
 
 	public static void Apply(ManualLogSource logger)
@@ -48,7 +50,13 @@ internal static class QuestObjectivePatch
 		if (__instance.transform.parent == null)
 			return;
 
-		var existingSkipButton = handoverButton.transform.parent.Find("EFT_Trainer_SkipObjective");
+		var buttonParent = handoverButton.transform.parent;
+		var legacySkipButton = buttonParent.Find(LegacySkipButtonName);
+		if (legacySkipButton != null)
+			UnityEngine.Object.Destroy(legacySkipButton.gameObject);
+
+		var buttonName = SkipButtonNamePrefix + condition.id;
+		var existingSkipButton = buttonParent.Find(buttonName);
 		if (quest.IsConditionDone(condition))
 		{
 			if (existingSkipButton != null)
@@ -56,21 +64,22 @@ internal static class QuestObjectivePatch
 			return;
 		}
 
-		if (existingSkipButton == null)
+		var skipButton = existingSkipButton?.GetComponent<DefaultUIButton>();
+		if (skipButton == null)
 		{
-			var skipButton = UnityEngine.Object.Instantiate(
+			skipButton = UnityEngine.Object.Instantiate(
 				handoverButton,
-				handoverButton.transform.parent);
-			skipButton.SetRawText("跳过", 22);
-			skipButton.gameObject.name = "EFT_Trainer_SkipObjective";
-			skipButton.gameObject.SetActive(true);
+				buttonParent);
+			skipButton.gameObject.name = buttonName;
 			if (skipButton.gameObject.GetComponent<LayoutElement>() is { } layout)
 				layout.minWidth = 100f;
-
-			skipButton.OnClick.RemoveAllListeners();
-			System.Action action = () => SkipObjective(questController, quest, condition, skipButton);
-			skipButton.OnClick.AddListener(action);
 		}
+
+		skipButton.SetRawText("跳过", 22);
+		skipButton.gameObject.SetActive(true);
+		skipButton.OnClick.RemoveAllListeners();
+		System.Action action = () => SkipObjective(questController, quest, condition, skipButton);
+		skipButton.OnClick.AddListener(action);
 	}
 
 	private static void SkipObjective(
@@ -84,22 +93,24 @@ internal static class QuestObjectivePatch
 			if (quest.ProgressCheckers.TryGetValue(condition, out var progressChecker))
 				progressChecker.SetCurrentValueGetter(_ => condition.value);
 
-			var manager = questController.ConditionsConnectorsManager;
-			if (manager == null)
+			TrainerPlugin.Logger.LogInfo($"Skipping quest objective {condition.id} ({condition.value}).");
+			questController.CompleteConditionGeneric(quest, condition);
+
+			if (!quest.IsConditionDone(condition))
 			{
-				TrainerPlugin.Logger.LogError("Unable to locate the quest conditions connectors manager.");
-				return;
+				quest.CompletedConditions?.Add(condition);
+				quest.CheckForStatusChange(
+					quest.QuestStatus,
+					true,
+					false,
+					questController.CanFailConditionals,
+					true);
 			}
 
-			TrainerPlugin.Logger.LogInfo($"Skipping quest objective {condition.id} ({condition.value}).");
-			manager.SetConditionCurrentValue(
-				questController.Profile,
-				quest,
-				condition,
-				condition.value,
-				true);
 			button.gameObject.SetActive(false);
-			TrainerPlugin.Logger.LogInfo($"Quest objective {condition.id} completion submitted.");
+			TrainerPlugin.Logger.LogInfo(
+				$"Quest objective {condition.id} completion submitted; " +
+				$"localDone={quest.IsConditionDone(condition)}.");
 		}
 		catch (Exception exception)
 		{
