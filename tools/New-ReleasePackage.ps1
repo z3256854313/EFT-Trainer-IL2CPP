@@ -6,6 +6,10 @@ param(
     [ValidatePattern('^\d+\.\d+\.\d+$')]
     [string] $Version,
 
+    [Parameter(Mandatory = $false)]
+    [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')]
+    [string] $GameVersion,
+
     [Parameter(Mandatory = $true)]
     [string] $OutputPath
 )
@@ -38,6 +42,9 @@ try {
         version   = $Version
         dll       = 'TrainerIL2CPP.dll'
         dllSha256 = $hash
+    }
+    if (-not [string]::IsNullOrWhiteSpace($GameVersion)) {
+        $manifest['eftVersion'] = $GameVersion
     }
     $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stageFullPath 'release.json') -Encoding utf8NoBOM
     "$hash  TrainerIL2CPP.dll" | Set-Content -LiteralPath (Join-Path $stageFullPath 'SHA256.txt') -Encoding utf8NoBOM

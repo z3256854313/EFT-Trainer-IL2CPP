@@ -172,7 +172,6 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 	{
 		try
 		{
-			SpatialAudioCrashGuard.TryApply(TrainerPlugin.Logger);
 			HealthLockPatch.SyncEnabled();
 
 			if (_captureAction == null)

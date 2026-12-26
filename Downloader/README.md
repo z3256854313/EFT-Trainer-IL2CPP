@@ -1,8 +1,9 @@
 # EFT Trainer Downloader
 
-Windows x64 单文件下载器。它会：
+Windows x64 单文件下载器（1.2.0）。它会：
 
-- 从本仓库最新 Release 下载 `EFT-Trainer-Latest.zip`。
+- 读取 `EscapeFromTarkov.exe` 的文件版本。
+- 从本仓库最新 Release 下载与当前游戏版本匹配的 `EFT-Trainer-<版本>.zip`。
 - 读取包内 `release.json`，校验 `TrainerIL2CPP.dll` 的 SHA-256。
 - 检查所选目录包含 `EscapeFromTarkov.exe`、BepInEx IL2CPP 核心及首次运行生成的 Interop 程序集。
 - 检查 EFT、SPT 服务端和启动器均已退出。

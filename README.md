@@ -1,7 +1,7 @@
 # EFT Trainer IL2CPP
 
 适用于自建离线 SPT / EFT 环境的 BepInEx IL2CPP 插件，当前版本为
-`1.18.4`。项目源自
+`1.19.0`。项目源自
 [sailro/EscapeFromTarkov-Trainer](https://github.com/sailro/EscapeFromTarkov-Trainer)，
 但本仓库的当前插件、中文面板和功能集已与旧版托管训练器不同，不能把旧版
 功能列表直接套用到本版本。
@@ -19,8 +19,9 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 
 推荐流程是先通过 SPT 启动器进入游戏一次，等 BepInEx 生成 Interop 后完全退出
 游戏、服务端和启动器，再运行下载器。下载器会自动定位常见的 EFT / SPT 根目录；
-环境检查通过后会直接读取最新 Release、校验 SHA-256、备份旧 DLL，并安装到
-`BepInEx\plugins\TrainerIL2CPP`。未自动定位时可点击“浏览”选择根目录。
+读取 `EscapeFromTarkov.exe` 的文件版本，然后从最新 Release 下载该版本的预编译
+安装包、校验 SHA-256、备份旧 DLL，并安装到 `BepInEx\plugins\TrainerIL2CPP`。
+未自动定位时可点击“浏览”选择根目录。
 
 也可以无界面安装：
 
@@ -33,10 +34,11 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 ## 当前状态
 
 - 插件名：`EFT Trainer IL2CPP`
-- 插件版本：`1.18.4`
-- 目标环境：与本插件兼容的 EFT 1.3 IL2CPP + BepInEx IL2CPP
+- 插件版本：`1.19.0`
+- 目标环境：EFT `1.3.5.48982` + SPT `5.0.0 RELEASE` IL2CPP + BepInEx IL2CPP
 - 面板：中文七页式游戏内界面
-- 构建验证：使用本机 EFT 1.3 Interop 程序集构建通过，0 警告、0 错误
+- 构建验证：使用 EFT 1.3.5.48982 正式版 Interop 程序集构建通过，0 警告、0 错误
+- 正式版不再写入旧的 `lib_burst_generated.dll` 固定地址；旧测试版兼容包仍保留为历史版本
 
 仓库内还保留了上游安装器、旧托管项目和配置编辑器源码，但当前游戏内插件是
 [`IL2CPPPlugin`](IL2CPPPlugin/) 目录。旧项目不能直接加载到 EFT 1.x IL2CPP。
@@ -226,6 +228,7 @@ Sebastien Lebreton 及原项目贡献者所有。
 
 详细变更和实现说明：
 
+- [1.19.0 正式版适配与新手安装说明](docs/RELEASE-1.19.0.md)
 - [1.18.4 发布与新手安装说明](docs/RELEASE-1.18.4.md)
 - [IL2CPP 插件说明](docs/IL2CPP-PLUGIN.md)
 - [锁定与 ESP 修改](docs/AIM-ESP-CHANGES.md)

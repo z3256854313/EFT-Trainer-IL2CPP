@@ -23,9 +23,6 @@ internal sealed class ReleaseInstaller
 	internal const string RepositoryUrl = "https://github.com/z3256854313/EFT-Trainer-IL2CPP";
 	internal const string LatestReleasePageUrl =
 		"https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest";
-	private const string LatestPackageName = "EFT-Trainer-Latest.zip";
-	internal const string LatestPackageUrl =
-		"https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-Trainer-Latest.zip";
 
 	private const string PluginFileName = "TrainerIL2CPP.dll";
 	private const string ManifestFileName = "release.json";
@@ -60,13 +57,16 @@ internal sealed class ReleaseInstaller
 		try
 		{
 			var packagePath = Path.Combine(tempRoot, "EFT-Trainer-Latest.zip");
+			var eftVersion = GetEftVersion(normalizedRoot);
 			log?.Invoke($"正在检查 GitHub 最新 Release：{LatestReleasePageUrl}");
 			var latestRelease = await ResolveLatestReleaseAsync(cancellationToken);
-			log?.Invoke(
-				$"发现最新 Release {latestRelease.TagName}，正在下载：{latestRelease.DownloadUrl}");
+			var packageName = $"EFT-Trainer-{eftVersion}.zip";
+			var downloadUrl =
+				$"{RepositoryUrl}/releases/download/{Uri.EscapeDataString(latestRelease.TagName)}/{packageName}";
+			log?.Invoke($"检测到 EFT {eftVersion}，使用 Release {latestRelease.TagName} 的安装包 {packageName}。");
 			await DownloadFileAsync(
 				packagePath,
-				latestRelease.DownloadUrl,
+				downloadUrl,
 				progress,
 				cancellationToken);
 
@@ -89,6 +89,15 @@ internal sealed class ReleaseInstaller
 				string.IsNullOrWhiteSpace(manifest.DllSha256))
 			{
 				throw new InvalidDataException("release.json 缺少版本、DLL 文件名或 SHA-256。");
+			}
+			if (!string.IsNullOrWhiteSpace(manifest.EftVersion) &&
+				!string.Equals(
+					manifest.EftVersion,
+					eftVersion,
+					StringComparison.OrdinalIgnoreCase))
+			{
+				throw new InvalidDataException(
+					$"安装包面向 EFT {manifest.EftVersion}，但当前游戏是 {eftVersion}。");
 			}
 
 			var manifestDirectory = Path.GetDirectoryName(manifestPath)
@@ -236,6 +245,19 @@ internal sealed class ReleaseInstaller
 		return normalizedRoot;
 	}
 
+	public static string GetEftVersion(string eftRoot)
+	{
+		var executable = Path.Combine(eftRoot, "EscapeFromTarkov.exe");
+		var rawVersion = FileVersionInfo.GetVersionInfo(executable).FileVersion?.Trim();
+		if (!Version.TryParse(rawVersion, out var version))
+		{
+			throw new InvalidDataException(
+				$"无法读取 EscapeFromTarkov.exe 的文件版本：{rawVersion ?? "(empty)"}");
+		}
+
+		return version.ToString(4);
+	}
+
 	public static void EnsureGameClosed()
 	{
 		var running = new List<string>();
@@ -274,6 +296,11 @@ internal sealed class ReleaseInstaller
 			request,
 			HttpCompletionOption.ResponseHeadersRead,
 			cancellationToken);
+		if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+		{
+			throw new InvalidOperationException(
+				$"GitHub Release 中没有当前游戏版本对应的安装包：{downloadUrl}");
+		}
 		response.EnsureSuccessStatusCode();
 
 		var totalBytes = response.Content.Headers.ContentLength;
@@ -297,7 +324,7 @@ internal sealed class ReleaseInstaller
 		}
 	}
 
-	private static async Task<LatestReleaseAsset> ResolveLatestReleaseAsync(
+	private static async Task<LatestRelease> ResolveLatestReleaseAsync(
 		CancellationToken cancellationToken)
 	{
 		var cacheBuster = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -329,9 +356,7 @@ internal sealed class ReleaseInstaller
 				$"无法从 GitHub 最新 Release 地址解析版本标签：{location}");
 		}
 
-		var downloadUrl =
-			$"{RepositoryUrl}/releases/download/{Uri.EscapeDataString(tagName)}/{LatestPackageName}";
-		return new LatestReleaseAsset(tagName, downloadUrl);
+		return new LatestRelease(tagName);
 	}
 
 	private static void ExtractSafely(string archivePath, string destinationDirectory)
@@ -389,7 +414,7 @@ internal sealed class ReleaseInstaller
 			Timeout = TimeSpan.FromMinutes(10)
 		};
 		client.DefaultRequestHeaders.UserAgent.ParseAdd(
-			"EFT-Trainer-Downloader/1.1 (+https://github.com/z3256854313/EFT-Trainer-IL2CPP)");
+			"EFT-Trainer-Downloader/1.2 (+https://github.com/z3256854313/EFT-Trainer-IL2CPP)");
 		return client;
 	}
 
@@ -404,15 +429,16 @@ internal sealed class ReleaseInstaller
 			Timeout = TimeSpan.FromMinutes(2)
 		};
 		client.DefaultRequestHeaders.UserAgent.ParseAdd(
-			"EFT-Trainer-Downloader/1.1 (+https://github.com/z3256854313/EFT-Trainer-IL2CPP)");
+			"EFT-Trainer-Downloader/1.2 (+https://github.com/z3256854313/EFT-Trainer-IL2CPP)");
 		return client;
 	}
 
-	private sealed record LatestReleaseAsset(string TagName, string DownloadUrl);
+	private sealed record LatestRelease(string TagName);
 
 	private sealed class ReleaseManifest
 	{
 		public string Version { get; init; } = string.Empty;
+		public string? EftVersion { get; init; }
 		public string Dll { get; init; } = string.Empty;
 		public string DllSha256 { get; init; } = string.Empty;
 	}
