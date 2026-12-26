@@ -48,6 +48,7 @@ internal sealed class ReleaseInstaller
 	{
 		var normalizedRoot = ValidateEftRoot(eftRoot);
 		EnsureGameClosed();
+		LegacyRepairRecovery.TryRestore(normalizedRoot, log);
 		var tempRoot = Path.Combine(
 			Path.GetTempPath(),
 			"EFT-Trainer-Downloader",
@@ -89,6 +90,16 @@ internal sealed class ReleaseInstaller
 				string.IsNullOrWhiteSpace(manifest.DllSha256))
 			{
 				throw new InvalidDataException("release.json 缺少版本、DLL 文件名或 SHA-256。");
+			}
+			var hasServerMod =
+				!string.IsNullOrWhiteSpace(manifest.ServerModDll) ||
+				!string.IsNullOrWhiteSpace(manifest.ServerModSha256);
+			if (hasServerMod &&
+				(string.IsNullOrWhiteSpace(manifest.ServerModDll) ||
+					string.IsNullOrWhiteSpace(manifest.ServerModSha256)))
+			{
+				throw new InvalidDataException(
+					"release.json 的服务端模组文件名或 SHA-256 不完整。");
 			}
 			if (!string.IsNullOrWhiteSpace(manifest.EftVersion) &&
 				!string.Equals(
@@ -154,6 +165,91 @@ internal sealed class ReleaseInstaller
 			}
 
 			log?.Invoke($"已安装到：{targetDll}");
+
+			string? sourceServerDll = null;
+			if (hasServerMod)
+			{
+				sourceServerDll = Path.GetFullPath(
+					Path.Combine(manifestDirectory, manifest.ServerModDll!));
+				if (!sourceServerDll.StartsWith(
+						Path.GetFullPath(manifestDirectory)
+							.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+							+ Path.DirectorySeparatorChar,
+						StringComparison.OrdinalIgnoreCase))
+				{
+					throw new InvalidDataException(
+						"release.json 的服务端模组路径非法。");
+				}
+				if (!File.Exists(sourceServerDll))
+				{
+					throw new FileNotFoundException(
+						"安装包内缺少服务端模组 DLL。",
+						sourceServerDll);
+				}
+
+				var serverHash = await ComputeSha256Async(
+					sourceServerDll,
+					cancellationToken);
+				if (!string.Equals(
+					serverHash,
+					manifest.ServerModSha256,
+					StringComparison.OrdinalIgnoreCase))
+				{
+					throw new InvalidDataException(
+						$"服务端模组校验失败。期望 {manifest.ServerModSha256}，实际 {serverHash}。");
+				}
+
+				var sptRuntime = Path.Combine(normalizedRoot, "SPT_Runtime");
+				if (!Directory.Exists(sptRuntime))
+				{
+					throw new DirectoryNotFoundException(
+						"找不到 SPT_Runtime，无法安装服务端维修模组。");
+				}
+
+				var serverModDirectory = Path.Combine(
+					sptRuntime,
+					"user",
+					"mods",
+					"EFT-Trainer-Repair");
+				Directory.CreateDirectory(serverModDirectory);
+				var targetServerDll = Path.Combine(
+					serverModDirectory,
+					Path.GetFileName(sourceServerDll));
+				var tempServerDll = targetServerDll +
+					$".new-{Guid.NewGuid():N}";
+				var serverBackupPath = File.Exists(targetServerDll)
+					? targetServerDll +
+						$".bak-{DateTime.Now:yyyyMMdd-HHmmss}"
+					: null;
+				File.Copy(sourceServerDll, tempServerDll, overwrite: true);
+				try
+				{
+					if (serverBackupPath != null)
+					{
+						if (File.Exists(serverBackupPath))
+							File.Delete(serverBackupPath);
+						File.Move(targetServerDll, serverBackupPath);
+						log?.Invoke($"已备份旧服务端模组：{serverBackupPath}");
+					}
+
+					File.Move(tempServerDll, targetServerDll);
+				}
+				catch
+				{
+					if (File.Exists(tempServerDll))
+						File.Delete(tempServerDll);
+					if (serverBackupPath != null &&
+						File.Exists(serverBackupPath) &&
+						!File.Exists(targetServerDll))
+					{
+						File.Move(serverBackupPath, targetServerDll);
+					}
+					throw;
+				}
+
+				log?.Invoke($"已安装服务端模组：{targetServerDll}");
+			}
+
 			return new InstallResult(manifest.Version, actualHash, installDirectory, backupPath);
 		}
 		finally
@@ -414,7 +510,7 @@ internal sealed class ReleaseInstaller
 			Timeout = TimeSpan.FromMinutes(10)
 		};
 		client.DefaultRequestHeaders.UserAgent.ParseAdd(
-			"EFT-Trainer-Downloader/1.2 (+https://github.com/z3256854313/EFT-Trainer-IL2CPP)");
+			"EFT-Trainer-Downloader/1.3 (+https://github.com/z3256854313/EFT-Trainer-IL2CPP)");
 		return client;
 	}
 
@@ -429,7 +525,7 @@ internal sealed class ReleaseInstaller
 			Timeout = TimeSpan.FromMinutes(2)
 		};
 		client.DefaultRequestHeaders.UserAgent.ParseAdd(
-			"EFT-Trainer-Downloader/1.2 (+https://github.com/z3256854313/EFT-Trainer-IL2CPP)");
+			"EFT-Trainer-Downloader/1.3 (+https://github.com/z3256854313/EFT-Trainer-IL2CPP)");
 		return client;
 	}
 
@@ -441,5 +537,7 @@ internal sealed class ReleaseInstaller
 		public string? EftVersion { get; init; }
 		public string Dll { get; init; } = string.Empty;
 		public string DllSha256 { get; init; } = string.Empty;
+		public string? ServerModDll { get; init; }
+		public string? ServerModSha256 { get; init; }
 	}
 }

@@ -1,5 +1,11 @@
 # EFT Trainer IL2CPP 1.20.0
 
+> 注意：1.20.0 在启用无损修复时会直接重写受 SPT 完整性保护的
+> `globals.json` / `items.json`，导致服务端启动时报
+> “验证文件：database/globals.json失败”。请升级到
+> [1.20.1](RELEASE-1.20.1.md)。新版不再修改原始数据库或 `checks.dat`，
+> 而是在服务端通过校验后仅在内存中覆盖维修降级参数。
+
 本版本基于 EFT `1.3.5.48982` / SPT `5.0.0 RELEASE` 的正式版 Interop 编译，
 目标运行时为 .NET 10。
 

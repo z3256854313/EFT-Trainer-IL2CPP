@@ -169,7 +169,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 	private void Awake()
 	{
 		Instance = this;
-		RepairDatabasePatcher.ApplyFromSettings(TrainerPlugin.Logger);
+		RepairSettingsBridge.ApplyFromSettings(TrainerPlugin.Logger);
 	}
 
 	private void Update()
@@ -734,10 +734,10 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		{
 			var previous = Settings.ArmorLosslessRepair.Value;
 			Settings.ArmorLosslessRepair.Value = armorLossless;
-			if (!RepairDatabasePatcher.ApplyFromSettings(TrainerPlugin.Logger))
+			if (!RepairSettingsBridge.ApplyFromSettings(TrainerPlugin.Logger))
 			{
 				Settings.ArmorLosslessRepair.Value = previous;
-				_lastError = "护甲无损维修写入失败，请查看 BepInEx 日志。";
+				_lastError = "护甲无损修复服务端配置写入失败，请查看 BepInEx 日志。";
 				_lastErrorTime = Time.time;
 			}
 		}
@@ -748,10 +748,10 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		{
 			var previous = Settings.FirearmLosslessRepair.Value;
 			Settings.FirearmLosslessRepair.Value = firearmLossless;
-			if (!RepairDatabasePatcher.ApplyFromSettings(TrainerPlugin.Logger))
+			if (!RepairSettingsBridge.ApplyFromSettings(TrainerPlugin.Logger))
 			{
 				Settings.FirearmLosslessRepair.Value = previous;
-				_lastError = "枪械无损维修写入失败，请查看 BepInEx 日志。";
+				_lastError = "枪械无损修复服务端配置写入失败，请查看 BepInEx 日志。";
 				_lastErrorTime = Time.time;
 			}
 		}

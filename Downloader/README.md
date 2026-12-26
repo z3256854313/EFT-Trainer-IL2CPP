@@ -1,6 +1,6 @@
 # EFT Trainer Downloader
 
-Windows x64 单文件下载器（1.2.0）。它会：
+Windows x64 单文件下载器（1.3.0）。它会：
 
 - 读取 `EscapeFromTarkov.exe` 的文件版本。
 - 从本仓库最新 Release 下载与当前游戏版本匹配的 `EFT-Trainer-<版本>.zip`。
@@ -9,6 +9,8 @@ Windows x64 单文件下载器（1.2.0）。它会：
 - 检查 EFT、SPT 服务端和启动器均已退出。
 - 备份已有 `TrainerIL2CPP.dll`。
 - 将新 DLL 安装到 `BepInEx\plugins\TrainerIL2CPP`。
+- 将无损修复服务端模组安装到 `SPT_Runtime\user\mods\EFT-Trainer-Repair`。
+- 安装前自动恢复 1.20.0 直接改写过的数据库文件及原始字节格式。
 
 ## 推荐使用流程
 
@@ -38,6 +40,12 @@ Downloader\bin\Release\net8.0-windows\win-x64\publish\EFT-Trainer-Downloader.exe
 
 ```powershell
 .\EFT-Trainer-Downloader.exe --install "E:\EFT"
+```
+
+仅恢复 1.20.0 改坏的数据库文件：
+
+```powershell
+.\EFT-Trainer-Downloader.exe --recover-repair "E:\EFT"
 ```
 
 下载器不会下载或分发 EFT 游戏本体、BepInEx Interop 程序集、游戏源码或玩家配置。

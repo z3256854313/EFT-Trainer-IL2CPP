@@ -151,12 +151,12 @@ internal sealed class TrainerSettings
 			"Repair",
 			"ArmorLossless",
 			false,
-			"Set Min/MaxRepairDegradation to zero for every armor material in globals.json so trader repair does not reduce the durability ceiling. Restart SPT Server to reload.");
+			"Write the server-repair switch that zeroes Min/MaxRepairDegradation for every armor material after database validation. Restart SPT Server to apply.");
 		FirearmLosslessRepair = config.Bind(
 			"Repair",
 			"FirearmLossless",
 			false,
-			"Set Min/MaxRepairDegradation to zero for every firearm template in items.json so trader repair does not reduce the durability ceiling. Restart SPT Server to reload.");
+			"Write the server-repair switch that zeroes Min/MaxRepairDegradation for every firearm template after database validation. Restart SPT Server to apply.");
 		EspKeys = config.Bind("Hotkeys", "PlayerESP", string.Empty, "Up to three keys for the player ESP toggle, comma-separated.");
 		LootKeys = config.Bind("Hotkeys", "LootESP", string.Empty, "Up to three keys for the loot ESP toggle, comma-separated.");
 		QuestKeys = config.Bind("Hotkeys", "QuestLocations", string.Empty, "Up to three keys to toggle both regular and story quest markers, comma-separated.");

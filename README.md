@@ -1,7 +1,7 @@
 # EFT Trainer IL2CPP
 
 适用于自建离线 SPT / EFT 环境的 BepInEx IL2CPP 插件，当前版本为
-`1.20.0`。项目源自
+`1.20.1`。项目源自
 [sailro/EscapeFromTarkov-Trainer](https://github.com/sailro/EscapeFromTarkov-Trainer)，
 但本仓库的当前插件、中文面板和功能集已与旧版托管训练器不同，不能把旧版
 功能列表直接套用到本版本。
@@ -21,6 +21,7 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 游戏、服务端和启动器，再运行下载器。下载器会自动定位常见的 EFT / SPT 根目录；
 读取 `EscapeFromTarkov.exe` 的文件版本，然后从最新 Release 下载该版本的预编译
 安装包、校验 SHA-256、备份旧 DLL，并安装到 `BepInEx\plugins\TrainerIL2CPP`。
+下载器还会把无损修复服务端模组安装到 `SPT_Runtime\user\mods\EFT-Trainer-Repair`。
 未自动定位时可点击“浏览”选择根目录。
 
 也可以无界面安装：
@@ -34,7 +35,7 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 ## 当前状态
 
 - 插件名：`EFT Trainer IL2CPP`
-- 插件版本：`1.20.0`
+- 插件版本：`1.20.1`
 - 目标环境：EFT `1.3.5.48982` + SPT `5.0.0 RELEASE` IL2CPP + BepInEx IL2CPP
 - 面板：中文七页式游戏内界面
 - 构建验证：使用 EFT 1.3.5.48982 正式版 Interop 程序集构建通过，0 警告、0 错误
@@ -134,15 +135,13 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 - 任务和剧情专用物品不显示 Get Item。
 - 任务详情按住 `Ctrl` 时显示目标级跳过按钮。
 - 可解锁跳蚤市场。
-- 护甲无损修复：将 `SPT_Runtime\SPT_Data\database\globals.json` 中
-  `config.ArmorMaterials.<材质>.MinRepairDegradation` 与
-  `MaxRepairDegradation` 清零，使商人维修不会降低护甲耐久上限。
-- 枪械无损修复：将 `SPT_Runtime\SPT_Data\database\templates\items.json`
-  中枪械模板的 `_props.MinRepairDegradation` 与 `MaxRepairDegradation`
-  清零，使商人维修不会降低枪械耐久上限。
+- 护甲无损修复：服务端模组在数据库通过 SPT 完整性校验并加载后，仅在内存中
+  将各护甲材质的 `MinRepairDegradation` 与 `MaxRepairDegradation` 设为 `0`。
+- 枪械无损修复：服务端模组在内存中将 197 个枪械模板的
+  `MinRepairDegradation` 与 `MaxRepairDegradation` 设为 `0`。
 - 两项无损修复只减少商人维修造成的耐久上限损耗，不会直接恢复当前耐久，
   也不会修改维修包自身的损耗参数；需要重启 SPT 服务端后生效。
-- 关闭对应无损修复开关时，会按插件保存的原始值恢复数据库字段。
+- 原始 `globals.json`、`items.json` 和 `SPT_Data\checks.dat` 均保持不变。
 
 ## 快捷键
 
@@ -237,6 +236,7 @@ Sebastien Lebreton 及原项目贡献者所有。
 
 详细变更和实现说明：
 
+- [1.20.1 服务端内存无损修复与完整性校验修复](docs/RELEASE-1.20.1.md)
 - [1.20.0 面板整理、独立任务标记与无损修复](docs/RELEASE-1.20.0.md)
 - [1.19.0 正式版适配与新手安装说明](docs/RELEASE-1.19.0.md)
 - [1.18.4 发布与新手安装说明](docs/RELEASE-1.18.4.md)

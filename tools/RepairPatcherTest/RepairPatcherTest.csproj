@@ -7,6 +7,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\IL2CPPPlugin\RepairDatabasePatcher.cs" Link="RepairDatabasePatcher.cs" />
+    <Compile Include="..\..\IL2CPPPlugin\RepairSettingsBridge.cs" Link="RepairSettingsBridge.cs" />
   </ItemGroup>
 </Project>

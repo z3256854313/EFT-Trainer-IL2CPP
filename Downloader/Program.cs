@@ -13,7 +13,34 @@ internal static class Program
 			Console.WriteLine("EFT Trainer Downloader");
 			Console.WriteLine("  GUI:     EFT-Trainer-Downloader.exe");
 			Console.WriteLine("  Install: EFT-Trainer-Downloader.exe --install <EFT_ROOT>");
+			Console.WriteLine("  Recover: EFT-Trainer-Downloader.exe --recover-repair <EFT_ROOT>");
 			return 0;
+		}
+
+		if (args.Length == 2 && args[0] == "--recover-repair")
+		{
+			AttachConsole(-1);
+			try
+			{
+				var root = ReleaseInstaller.ValidateEftRoot(args[1]);
+				ReleaseInstaller.EnsureGameClosed();
+				var restored = LegacyRepairRecovery.TryRestore(root, Console.WriteLine);
+				Console.WriteLine(
+					restored
+						? "Recovered legacy trainer database changes."
+						: "No legacy trainer repair state was found.");
+				return 0;
+			}
+			catch (Exception exception)
+			{
+				Console.Error.WriteLine(exception);
+				return 1;
+			}
+			finally
+			{
+				Console.Out.Flush();
+				Console.Error.Flush();
+			}
 		}
 
 		if (args.Length == 2 && args[0] == "--install")
