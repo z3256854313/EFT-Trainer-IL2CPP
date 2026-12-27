@@ -1,7 +1,7 @@
 # EFT Trainer IL2CPP
 
 适用于自建离线 SPT / EFT 环境的 BepInEx IL2CPP 插件，当前版本为
-`1.20.1`。项目源自
+`1.20.2`。项目源自
 [sailro/EscapeFromTarkov-Trainer](https://github.com/sailro/EscapeFromTarkov-Trainer)，
 但本仓库的当前插件、中文面板和功能集已与旧版托管训练器不同，不能把旧版
 功能列表直接套用到本版本。
@@ -35,7 +35,7 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 ## 当前状态
 
 - 插件名：`EFT Trainer IL2CPP`
-- 插件版本：`1.20.1`
+- 插件版本：`1.20.2`
 - 目标环境：EFT `1.3.5.48982` + SPT `5.0.0 RELEASE` IL2CPP + BepInEx IL2CPP
 - 面板：中文七页式游戏内界面
 - 构建验证：使用 EFT 1.3.5.48982 正式版 Interop 程序集构建通过，0 警告、0 错误
@@ -93,6 +93,9 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 - 显示尸体、可搜索容器和地图中的战利品。
 - 战利品标记统一为青色；普通任务标记统一为黄色；剧情任务标记统一为紫色。
 - 战利品、普通任务、剧情任务使用三个独立开关，不再共用总开关。
+- 屏幕 HUD 的标记绘制不再依赖“玩家 ESP”开关。
+- 剧情/普通任务目标离开当前镜头视野或位于背后时，会固定到屏幕边缘并显示
+  方向箭头与距离，不会因关闭全屏地图而从 HUD 消失。
 - 可显示普通任务和剧情任务的踩点、放置地点、任务物品及任务目标。
 - 支持只显示当前进行中任务需要的物品。
 - 可显示未搜索容器中的相关任务物品。
@@ -236,6 +239,7 @@ Sebastien Lebreton 及原项目贡献者所有。
 
 详细变更和实现说明：
 
+- [1.20.2 任务标记屏幕 HUD 与离屏方向提示](docs/RELEASE-1.20.2.md)
 - [1.20.1 服务端内存无损修复与完整性校验修复](docs/RELEASE-1.20.1.md)
 - [1.20.0 面板整理、独立任务标记与无损修复](docs/RELEASE-1.20.0.md)
 - [1.19.0 正式版适配与新手安装说明](docs/RELEASE-1.19.0.md)

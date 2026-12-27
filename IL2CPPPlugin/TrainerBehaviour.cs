@@ -270,7 +270,13 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			if (_visible)
 				CaptureKeyboardInput();
 
-			if (Settings.EspEnabled.Value && !Settings.MapEnabled.Value)
+			var hasWorldOverlays =
+				Settings.EspEnabled.Value ||
+				Settings.LootEspEnabled.Value ||
+				Settings.ExfilEspEnabled.Value ||
+				Settings.ShowRegularQuests.Value ||
+				Settings.ShowStoryQuests.Value;
+			if (hasWorldOverlays && !Settings.MapEnabled.Value)
 				DrawEsp();
 
 			if (Settings.MapEnabled.Value)
@@ -1839,6 +1845,12 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 					0,
 					Category: GetQuestZoneCategory(trigger.Id)));
 		}
+
+		TrainerPlugin.Logger.LogInfo(
+			$"Quest zone markers rebuilt: activeZones={_activeQuestZones.Count}; " +
+			$"markers={_questMarkers.Count}; " +
+			$"story={_questMarkers.Count(marker => marker.Category == MarkerCategory.StoryQuest)}; " +
+			$"regular={_questMarkers.Count(marker => marker.Category == MarkerCategory.RegularQuest)}.");
 	}
 
 	private void EnsureQuestTriggerCache(Player player)
@@ -3339,39 +3351,42 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 
 		var camera = mainCamera;
 		var oldColor = GUI.color;
-		foreach (var player in world.AllAlivePlayersList)
+		if (Settings.EspEnabled.Value)
 		{
-			if (player == null || player.IsYourPlayer || player.HealthController?.IsAlive != true)
-				continue;
-
-			var distance = Vector3.Distance(localPlayer.Transform.Original.position, player.Transform.Original.position);
-			if (Settings.EspDistance.Value > 0f && distance > Settings.EspDistance.Value)
-				continue;
-
-			if (!TryGetSimplePlayerBox(player, camera, distance, out var simpleBox))
-				continue;
-
-			var detailedRange = distance <= Mathf.Min(
-				Settings.EspDistance.Value > 0f ? Settings.EspDistance.Value : 500f,
-				500f);
-			var detailed = detailedRange &&
-				(Settings.XRay.Value ||
-				 HasAnyVisibleBodyPoint(localPlayer, player, camera));
-			var color = GetPlayerEspColor(player);
-			GUI.color = color;
-
-			if (Settings.ShowBoxes.Value)
+			foreach (var player in world.AllAlivePlayersList)
 			{
-				var box = detailed && TryGetPlayerBox(player, camera, out var detailedBox)
-					? detailedBox
-					: simpleBox;
-				DrawOutline(box, Settings.BoxThickness.Value);
-				GUI.color = Color.white;
-				GUI.Label(new Rect(box.x, box.y - 20f, 100f, 20f), $"{distance:0} m");
-			}
+				if (player == null || player.IsYourPlayer || player.HealthController?.IsAlive != true)
+					continue;
 
-			if (detailed && Settings.ShowSkeletons.Value)
-				DrawSkeleton(player, camera, color, Settings.BoxThickness.Value);
+				var distance = Vector3.Distance(localPlayer.Transform.Original.position, player.Transform.Original.position);
+				if (Settings.EspDistance.Value > 0f && distance > Settings.EspDistance.Value)
+					continue;
+
+				if (!TryGetSimplePlayerBox(player, camera, distance, out var simpleBox))
+					continue;
+
+				var detailedRange = distance <= Mathf.Min(
+					Settings.EspDistance.Value > 0f ? Settings.EspDistance.Value : 500f,
+					500f);
+				var detailed = detailedRange &&
+					(Settings.XRay.Value ||
+					 HasAnyVisibleBodyPoint(localPlayer, player, camera));
+				var color = GetPlayerEspColor(player);
+				GUI.color = color;
+
+				if (Settings.ShowBoxes.Value)
+				{
+					var box = detailed && TryGetPlayerBox(player, camera, out var detailedBox)
+						? detailedBox
+						: simpleBox;
+					DrawOutline(box, Settings.BoxThickness.Value);
+					GUI.color = Color.white;
+					GUI.Label(new Rect(box.x, box.y - 20f, 100f, 20f), $"{distance:0} m");
+				}
+
+				if (detailed && Settings.ShowSkeletons.Value)
+					DrawSkeleton(player, camera, color, Settings.BoxThickness.Value);
+			}
 		}
 		GUI.color = oldColor;
 
@@ -3408,29 +3423,117 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			{
 				if (!ShouldDrawMarker(marker))
 					continue;
-				var screen = WorldToScreen(camera, marker.Position);
-				if (screen == Vector2.zero)
-					continue;
 
 				var distance = Vector3.Distance(localPlayer.Transform.Original.position, marker.Position);
 				GUI.color = GetMarkerColor(marker);
-				GUI.Label(new Rect(screen.x + 8f, screen.y - 8f, 360f, 20f), $"{marker.Name}  {distance:0}m");
+				var labelRect = GetScreenMarkerLabelRect(
+					camera,
+					marker.Position,
+					360f,
+					out var directionPrefix);
+				GUI.Label(labelRect, $"{directionPrefix}{marker.Name}  {distance:0}m");
 			}
 
 			foreach (var marker in _questMarkers)
 			{
 				if (!ShouldDrawMarker(marker))
 					continue;
-				var screen = WorldToScreen(camera, marker.Position);
-				if (screen == Vector2.zero)
-					continue;
 
 				var distance = Vector3.Distance(localPlayer.Transform.Original.position, marker.Position);
 				GUI.color = GetMarkerColor(marker);
-				GUI.Label(new Rect(screen.x + 8f, screen.y - 8f, 260f, 20f), $"{marker.Name}  {distance:0}m");
+				var labelRect = GetScreenMarkerLabelRect(
+					camera,
+					marker.Position,
+					260f,
+					out var directionPrefix);
+				GUI.Label(labelRect, $"{directionPrefix}{marker.Name}  {distance:0}m");
 			}
 			GUI.color = oldColor;
 		}
+	}
+
+	private Rect GetScreenMarkerLabelRect(
+		Camera camera,
+		Vector3 worldPosition,
+		float labelWidth,
+		out string directionPrefix)
+	{
+		const float Margin = 32f;
+		var screen = WorldToScreen(camera, worldPosition);
+		var isOnScreen =
+			screen != Vector2.zero &&
+			screen.x >= Margin &&
+			screen.x <= Screen.width - Margin &&
+			screen.y >= Margin &&
+			screen.y <= Screen.height - Margin;
+		if (isOnScreen)
+		{
+			directionPrefix = string.Empty;
+			return new Rect(screen.x + 8f, screen.y - 8f, labelWidth, 20f);
+		}
+
+		Vector2 direction;
+		if (screen != Vector2.zero)
+		{
+			direction = screen - new Vector2(
+				Screen.width * 0.5f,
+				Screen.height * 0.5f);
+		}
+		else
+		{
+			var projectionCamera =
+				_scopeProjectionActive && _nativeOpticCamera != null
+					? _nativeOpticCamera
+					: camera;
+			var local = projectionCamera.transform.InverseTransformPoint(worldPosition);
+			direction = new Vector2(local.x, -local.z);
+		}
+
+		if (direction.sqrMagnitude < 0.0001f)
+			direction = Vector2.down;
+		direction.Normalize();
+
+		var center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+		var halfWidth = Mathf.Max(1f, Screen.width * 0.5f - Margin);
+		var halfHeight = Mathf.Max(1f, Screen.height * 0.5f - Margin);
+		var scaleX = Mathf.Abs(direction.x) > 0.0001f
+			? halfWidth / Mathf.Abs(direction.x)
+			: float.PositiveInfinity;
+		var scaleY = Mathf.Abs(direction.y) > 0.0001f
+			? halfHeight / Mathf.Abs(direction.y)
+			: float.PositiveInfinity;
+		var anchor = center + direction * Mathf.Min(scaleX, scaleY);
+		var labelX = anchor.x < center.x
+			? anchor.x + 8f
+			: anchor.x - labelWidth - 8f;
+		var labelY = anchor.y < center.y
+			? anchor.y + 8f
+			: anchor.y - 24f;
+		directionPrefix = GetDirectionArrow(direction) + " ";
+		return new Rect(labelX, labelY, labelWidth, 20f);
+	}
+
+	private static string GetDirectionArrow(Vector2 direction)
+	{
+		var angle = Mathf.Atan2(direction.x, -direction.y) * Mathf.Rad2Deg;
+		if (angle < 0f)
+			angle += 360f;
+
+		if (angle < 22.5f || angle >= 337.5f)
+			return "↑";
+		if (angle < 67.5f)
+			return "↗";
+		if (angle < 112.5f)
+			return "→";
+		if (angle < 157.5f)
+			return "↘";
+		if (angle < 202.5f)
+			return "↓";
+		if (angle < 247.5f)
+			return "↙";
+		if (angle < 292.5f)
+			return "←";
+		return "↖";
 	}
 
 	private void DrawMapOverlay()
