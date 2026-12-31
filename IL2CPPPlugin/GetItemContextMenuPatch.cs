@@ -1,4 +1,6 @@
 using BepInEx.Logging;
+using Comfort.Common;
+using EFT;
 using EFT.InventoryLogic;
 using EFT.UI;
 using HarmonyLib;
@@ -7,6 +9,8 @@ namespace TrainerIL2CPP;
 
 internal static class GetItemContextMenuPatch
 {
+	private static string _lastDecisionSignature = string.Empty;
+
 	public static void Apply(ManualLogSource logger)
 	{
 		try
@@ -35,13 +39,31 @@ internal static class GetItemContextMenuPatch
 		ContextInteractions<EItemInfoButton> __result)
 	{
 		var item = itemContext?.Item;
-		if (item == null ||
-			itemContext == null ||
-			__instance == null ||
-			__result == null ||
-			!TrainerPlugin.Settings.GetItemMenuEnabled.Value ||
-			!TrainerBehaviour.IsGetItemAvailable(item))
+		if (item == null || itemContext == null || __instance == null || __result == null)
 		{
+			return;
+		}
+
+		if (!TrainerPlugin.Settings.GetItemMenuEnabled.Value)
+		{
+			LogDecisionOnce("disabled", "Get Item interaction skipped: feature is disabled.");
+			return;
+		}
+
+		if (item.QuestItem || item.Template?.QuestItem == true)
+		{
+			LogDecisionOnce(
+				"quest:" + item.Id,
+				$"Get Item interaction skipped for quest/story item {item.Id} ({item.TemplateId}).");
+			return;
+		}
+
+		if (!TrainerBehaviour.IsGetItemAvailable(item))
+		{
+			var world = Singleton<GameWorld>.Instance;
+			LogDecisionOnce(
+				"world:" + (world?.GetType().FullName ?? "null"),
+				$"Get Item interaction skipped in world {world?.GetType().FullName ?? "null"}.");
 			return;
 		}
 
@@ -67,6 +89,18 @@ internal static class GetItemContextMenuPatch
 				null!);
 
 		TrainerBehaviour.Instance?.RegisterDynamicGetItemMenu(__instance, item);
+		var worldType = Singleton<GameWorld>.Instance?.GetType().Name ?? "null";
+		LogDecisionOnce(
+			"injected:" + item.Id + ":" + worldType,
+			$"Get Item interaction injected for {item.Id} ({item.TemplateId}) in world={worldType}.");
+	}
+
+	private static void LogDecisionOnce(string signature, string message)
+	{
+		if (string.Equals(_lastDecisionSignature, signature, StringComparison.Ordinal))
+			return;
+		_lastDecisionSignature = signature;
+		TrainerPlugin.Logger.LogInfo(message);
 	}
 
 	[HarmonyPatch(

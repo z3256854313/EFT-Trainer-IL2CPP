@@ -47,7 +47,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 	private const float MapTeleportRayDistance = 10000f;
 	private const float MapTeleportMarkerSpeed = 60f;
 	private static readonly Color LootMarkerColor = new(0.2f, 0.95f, 1f, 0.95f);
-	private static readonly Color RegularQuestMarkerColor = new(1f, 0.82f, 0.15f, 0.95f);
+	private static readonly Color RegularQuestMarkerColor = new(0.72f, 1f, 0.18f, 0.95f);
 	private static readonly Color StoryQuestMarkerColor = new(1f, 0.2f, 0.95f, 0.95f);
 
 	private static readonly string[] PanelPages =
@@ -96,6 +96,20 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 	private bool _questItemMarkersDirty = true;
 	private string _questItemMarkerMode = string.Empty;
 	private readonly List<string> _activeStoryQuestNames = [];
+	private static readonly Dictionary<string, string> StoryChapterNames =
+		new(StringComparer.OrdinalIgnoreCase)
+		{
+			["68cbd33676fe74b1e80bfd91"] = "塔科夫之旅",
+			["68cbcdc4c964ab83cc0c928e"] = "陨落星辰",
+			["68da33fe00868edcb6025ac4"] = "门票",
+			["68da36cf7cff54fc6109874a"] = "Batya",
+			["6900927ab7d28358f80b9421"] = "无名者",
+			["68e784b7fa3f1fa3770094ba"] = "神秘蓝焰",
+			["6903d779fdfc4078740a4bd0"] = "他们已经来了",
+			["69052e18e680c2d3e3034d3a"] = "意外证人",
+			["68e3a35002661eb2d30ce387"] = "探秘\"迷宫\"",
+			["69d38381cea4b428690ea1d9"] = "Boreas"
+		};
 	private readonly List<EFT.Interactive.ExperienceTrigger> _cachedExperienceTriggers = [];
 	private readonly List<EFT.Interactive.PlaceItemTrigger> _cachedPlaceItemTriggers = [];
 	private readonly Dictionary<string, string> _questNameCache = new(StringComparer.OrdinalIgnoreCase);
@@ -828,6 +842,8 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			Settings.ShowTransitPoints.Value = GUILayout.Toggle(
 				Settings.ShowTransitPoints.Value,
 				" 显示转移点");
+			GUILayout.Label("绿色=当前可用；黄色=条件未满足；橙色 ???=不保证开放，到点看绿色信号烟。");
+			GUILayout.Label("转移点显示目的地及条件。");
 		}
 		GUILayout.Space(8);
 		GUILayout.Label("阵营颜色说明", GUI.skin.box);
@@ -864,7 +880,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		GUILayout.Label("任务地点 / 任务物品（独立开关）", GUI.skin.box);
 		Settings.ShowRegularQuests.Value = GUILayout.Toggle(
 			Settings.ShowRegularQuests.Value,
-			" 启用普通任务标记（黄色：位置 / 物品 / 放置 / 人头）");
+			" 启用普通任务标记（黄绿色：位置 / 物品 / 放置 / 人头）");
 		Settings.ShowStoryQuests.Value = GUILayout.Toggle(
 			Settings.ShowStoryQuests.Value,
 			" 启用剧情任务标记（紫色：位置 / 物品 / 放置 / 人头）");
@@ -2021,38 +2037,72 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			return;
 
 		_activeStoryQuestNames.Clear();
-		foreach (var storyQuestData in profile.QuestsData)
+		for (var pass = 0; pass < 2; pass++)
 		{
-			if (storyQuestData?.Status != EQuestStatus.Started ||
-				IsUnsupportedMapQuest(storyQuestData.Template) ||
-				storyQuestData.Template?.IsMainQuest != true ||
-				storyQuestData.Quest == null ||
-				storyQuestData.Template.Conditions == null ||
-				!storyQuestData.Template.Conditions.TryGetValue(
-					EQuestStatus.AvailableForFinish,
-					out var storyConditions))
-				continue;
+			foreach (var storyQuestData in profile.QuestsData)
+			{
+				if (storyQuestData == null)
+					continue;
 
-			var storyId = storyQuestData.Id ?? storyQuestData.Template.Id;
-			if (string.IsNullOrWhiteSpace(storyId))
-				continue;
+				var isStarted = storyQuestData.Status == EQuestStatus.Started;
+				if ((pass == 0 && !isStarted) || (pass == 1 && isStarted))
+					continue;
 
-			var storyName = GetQuestDisplayName(storyQuestData.Quest, storyQuestData);
-			if (!_activeStoryQuestNames.Contains(storyName, StringComparer.Ordinal))
-				_activeStoryQuestNames.Add(storyName);
-			labels[storyId] = storyName;
-			CollectActiveStoryQuestBranches(
-				storyQuestData.Quest,
-				storyConditions,
-				profile,
-				labels,
-				new HashSet<string>(StringComparer.OrdinalIgnoreCase) { storyId },
-				storyName);
+				var storyId =
+					storyQuestData.Id ??
+					storyQuestData.Template?.Id ??
+					storyQuestData.Template?.TemplateId;
+				if (string.IsNullOrWhiteSpace(storyId) ||
+					IsUnsupportedMapQuest(storyQuestData.Template) ||
+					!IsStoryChapter(storyId, storyQuestData.Template) ||
+					storyQuestData.Template?.Conditions == null)
+					continue;
+
+				var storyName = storyQuestData.Quest == null
+					? GetFallbackStoryChapterName(storyId)
+					: GetQuestDisplayName(storyQuestData.Quest, storyQuestData);
+				if (string.Equals(storyName, "未命名任务", StringComparison.Ordinal))
+					storyName = GetFallbackStoryChapterName(storyId);
+
+				if (isStarted &&
+					!_activeStoryQuestNames.Contains(storyName, StringComparer.Ordinal))
+					_activeStoryQuestNames.Add(storyName);
+
+				labels.TryAdd(storyId, storyName);
+				CollectActiveStoryQuestBranches(
+					storyQuestData.Template,
+					profile,
+					labels,
+					new HashSet<string>(StringComparer.OrdinalIgnoreCase) { storyId },
+					storyName);
+			}
 		}
 	}
 
 	private void CollectActiveStoryQuestBranches(
-		Quest ownerQuest,
+		QuestTemplate? ownerTemplate,
+		EFT.Profile profile,
+		Dictionary<string, string> labels,
+		HashSet<string> visited,
+		string storyName)
+	{
+		if (ownerTemplate?.Conditions == null)
+			return;
+
+		foreach (var entry in ownerTemplate.Conditions)
+		{
+			CollectActiveStoryQuestBranchConditions(
+				ownerTemplate,
+				entry.Value,
+				profile,
+				labels,
+				visited,
+				storyName);
+		}
+	}
+
+	private void CollectActiveStoryQuestBranchConditions(
+		QuestTemplate? ownerTemplate,
 		IEnumerable<Condition>? conditions,
 		EFT.Profile profile,
 		Dictionary<string, string> labels,
@@ -2064,7 +2114,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 
 		foreach (var condition in conditions)
 		{
-			if (condition == null || IsConditionDone(ownerQuest, condition))
+			if (condition == null)
 				continue;
 
 			if (condition is ConditionQuest questLink &&
@@ -2075,17 +2125,16 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 				{
 					var targetData = FindQuestStatusData(profile, targetId);
 					if (targetData?.Status == EQuestStatus.Started &&
-						targetData.Quest != null &&
 						!IsUnsupportedMapQuest(targetData.Template) &&
-						targetData.Template?.Conditions != null &&
-						targetData.Template.Conditions.TryGetValue(
-							EQuestStatus.AvailableForFinish,
-							out var targetConditions))
+						targetData.Template?.Conditions != null)
 					{
-						labels[targetId] = storyName;
+						labels.TryAdd(targetId, storyName);
+					}
+
+					if (targetData?.Template?.Conditions != null)
+					{
 						CollectActiveStoryQuestBranches(
-							targetData.Quest,
-							targetConditions,
+							targetData.Template,
 							profile,
 							labels,
 							visited,
@@ -2096,8 +2145,8 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 
 			if (condition is ConditionCounterCreator counter)
 			{
-				CollectActiveStoryQuestBranches(
-					ownerQuest,
+				CollectActiveStoryQuestBranchConditions(
+					ownerTemplate,
 					counter.Conditions,
 					profile,
 					labels,
@@ -2105,14 +2154,27 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 					storyName);
 			}
 
-			CollectActiveStoryQuestBranches(
-				ownerQuest,
+			CollectActiveStoryQuestBranchConditions(
+				ownerTemplate,
 				condition.ChildConditions,
 				profile,
 				labels,
 				visited,
 				storyName);
 		}
+	}
+
+	private static bool IsStoryChapter(string questId, QuestTemplate? template)
+	{
+		return template?.IsMainQuest == true ||
+			StoryChapterNames.ContainsKey(questId);
+	}
+
+	private static string GetFallbackStoryChapterName(string questId)
+	{
+		return StoryChapterNames.TryGetValue(questId, out var name)
+			? name
+			: "未命名任务";
 	}
 
 	private static EFT.Quests.QuestStatusData? FindQuestStatusData(
@@ -3414,7 +3476,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			GUI.color = oldColor;
 		}
 
-		if (Settings.ExfilEspEnabled.Value)
+		if (Settings.ExfilEspEnabled.Value && world is not HideoutGameWorld)
 			DrawExfiltrationPoints(world, localPlayer, camera);
 
 		if (Settings.ShowRegularQuests.Value || Settings.ShowStoryQuests.Value)
@@ -3627,7 +3689,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			GUI.Label(new Rect(screen.x + 4f, screen.y - 8f, 230f, 18f), marker.Name);
 		}
 
-		if (Settings.ExfilEspEnabled.Value)
+		if (Settings.ExfilEspEnabled.Value && world is not HideoutGameWorld)
 		{
 			if (world.ExfiltrationController != null)
 			{
@@ -4052,6 +4114,9 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 
 	private void DrawExfiltrationPoints(GameWorld world, Player localPlayer, Camera camera)
 	{
+		if (world is HideoutGameWorld)
+			return;
+
 		EnsureExfiltrationCache(world, localPlayer);
 		var oldColor = GUI.color;
 		foreach (var point in _exfiltrationPoints)
@@ -4103,6 +4168,16 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 
 	private void EnsureExfiltrationCache(GameWorld world, Player localPlayer)
 	{
+		if (world is HideoutGameWorld)
+		{
+			_exfiltrationPoints.Clear();
+			_eligibleExfiltrationPoints.Clear();
+			_exfiltrationLabels.Clear();
+			_exfiltrationCachePlayer = localPlayer;
+			_nextExfiltrationRefresh = Time.time + 2f;
+			return;
+		}
+
 		if (_exfiltrationCachePlayer == localPlayer &&
 			Time.time < _nextExfiltrationRefresh)
 			return;
@@ -4158,11 +4233,19 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 					AddPoint(secretPoints[index]);
 			}
 
-			var eligibleSecretPoints = controller.SecretEligiblePoints();
-			if (eligibleSecretPoints != null)
+			try
 			{
-				for (var index = 0; index < eligibleSecretPoints.Length; index++)
-					_eligibleExfiltrationPoints.Add(eligibleSecretPoints[index]);
+				var eligibleSecretPoints = controller.SecretEligiblePoints();
+				if (eligibleSecretPoints != null)
+				{
+					for (var index = 0; index < eligibleSecretPoints.Length; index++)
+						_eligibleExfiltrationPoints.Add(eligibleSecretPoints[index]);
+				}
+			}
+			catch (Exception exception)
+			{
+				TrainerPlugin.Logger.LogWarning(
+					"Unable to read secret exfiltration points: " + exception.Message);
 			}
 		}
 
@@ -4175,8 +4258,10 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 				return;
 
 			_exfiltrationPoints.Add(point);
-			_exfiltrationLabels[point] =
-				ResolveLocalizedText(point.Settings.Name, "撤离点");
+			var name = ResolveLocalizedText(point.Settings.Name, "撤离点");
+			_exfiltrationLabels[point] = IsUncertainExfiltrationPoint(point)
+				? $"{name}（???）"
+				: name;
 		}
 	}
 
@@ -4230,6 +4315,9 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 
 	private Color GetExfiltrationPointColor(EFT.Interactive.ExfiltrationPoint point)
 	{
+		if (IsUncertainExfiltrationPoint(point))
+			return new Color(1f, 0.58f, 0.1f, 0.95f);
+
 		return _eligibleExfiltrationPoints.Contains(point)
 			? new Color(0.2f, 1f, 0.35f, 0.95f)
 			: new Color(1f, 0.9f, 0.1f, 0.95f);
@@ -4238,8 +4326,24 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 	private Color GetTransitPointColor(EFT.Interactive.TransitPoint point)
 	{
 		return _transitPointAvailability.TryGetValue(point, out var available) && available
-			? new Color(0.2f, 1f, 0.35f, 0.95f)
-			: new Color(1f, 0.9f, 0.1f, 0.95f);
+			? new Color(1f, 0.48f, 0.1f, 0.95f)
+			: new Color(1f, 0.62f, 0.28f, 0.78f);
+	}
+
+	private static bool IsUncertainExfiltrationPoint(EFT.Interactive.ExfiltrationPoint point)
+	{
+		try
+		{
+			var chance = point.Settings?.Chance ?? 1f;
+			// Some versions expose 0..1 and others 0..100. Both forms are handled.
+			return
+				(chance > 0f && chance < 0.9999f) ||
+				(chance > 1f && chance < 99.999f);
+		}
+		catch
+		{
+			return false;
+		}
 	}
 
 	private bool ShouldDrawExfiltrationPoint(EFT.Interactive.ExfiltrationPoint point)
@@ -4264,19 +4368,69 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			// Fall back to the serialized transit parameters.
 		}
 
+		var destination = string.Empty;
 		foreach (var candidate in new[]
 		{
+			parameters.description,
 			description,
 			parameters.name,
-			parameters.description
+			parameters.location
 		})
 		{
-			var resolved = ResolveLocalizedText(candidate, candidate ?? string.Empty);
-			if (IsReadableTransitName(resolved))
-				return resolved;
+			if (TryResolveTransitText(candidate, out var resolved))
+			{
+				destination = resolved;
+				break;
+			}
 		}
 
-		return "转移点";
+		if (string.IsNullOrWhiteSpace(destination))
+			destination = "转移点";
+
+		if (!TryResolveTransitText(parameters.conditions, out var condition) &&
+			!TryGetTransitRequirementTip(point, out condition))
+			return destination;
+
+		return $"{destination} · {condition}";
+	}
+
+	private static bool TryResolveTransitText(string? candidate, out string resolved)
+	{
+		resolved = ResolveLocalizedText(candidate, candidate ?? string.Empty).Trim();
+		return IsReadableTransitName(resolved);
+	}
+
+	private static bool TryGetTransitRequirementTip(
+		EFT.Interactive.TransitPoint point,
+		out string condition)
+	{
+		condition = string.Empty;
+		try
+		{
+			var requirements = point.Requirements;
+			if (requirements == null)
+				return false;
+
+			foreach (var requirement in requirements)
+			{
+				var tip = requirement?.GetLocalizedTip();
+				if (string.IsNullOrWhiteSpace(tip))
+					continue;
+
+				tip = tip.Trim();
+				if (!IsReadableTransitName(tip))
+					continue;
+
+				condition = tip;
+				return true;
+			}
+		}
+		catch
+		{
+			// Requirements are optional labels; never block the transit marker.
+		}
+
+		return false;
 	}
 
 	private static bool IsReadableTransitName(string? value)
@@ -4284,10 +4438,18 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		if (string.IsNullOrWhiteSpace(value))
 			return false;
 
-		if (value.Length != 24)
-			return true;
+		var display = value.Trim();
+		if (display.StartsWith("转移点", StringComparison.Ordinal))
+			return false;
 
-		return value.Any(character => !Uri.IsHexDigit(character));
+		if (display.Length == 24 && display.All(Uri.IsHexDigit))
+			return false;
+
+		if (display.Contains('_') &&
+			display.All(character => char.IsLetterOrDigit(character) || character == '_'))
+			return false;
+
+		return true;
 	}
 
 	private static string GetExfiltrationStatusText(EFT.Interactive.EExfiltrationStatus status)

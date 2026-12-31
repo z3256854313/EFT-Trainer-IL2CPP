@@ -168,11 +168,14 @@ SHA-256：
 - 战利品显示范围滑条只过滤屏幕和地图上的标记绘制，0 表示不限；不会删除远处缓存标记，也不会改变 30 米附近状态刷新。
 - 地图容器缓存改为遍历 `GameWorld.LootItems` 中根物品为容器的世界对象；不再读取全部 `GameWorld.ItemOwners`，避免把 Profile 中的仓库和默认物品栏误标为地图容器。
 - 任务物品优先遍历游戏专用的 `GameWorld.QuestItemsList`，仅在专用集合不可用时回退到完整战利品缓存；重建日志记录专用物品数、活动任务模板数和最终标记数。
-- 撤离点和转移点统一使用状态颜色：当前可用为绿色，条件未满足、停用或其他不可用状态为黄色。
+- 普通撤离点当前可用为绿色，条件未满足为黄色；`Settings.Chance` 小于 100% 的
+  概率型撤离点使用橙色并追加 `???`，不再错误显示为确定可用。
 - 撤离点按 PMC/Scav 官方全集分别读取，并单独缓存 `EligiblePoints` 或 Scav 撤离位掩码结果。
-- 转移点按 `Enabled` 和 `IsActive` 缓存可用状态，颜色状态与名称标签同步每 2 秒刷新。
-- 撤离点和转移点标签只显示名称，不再追加 `PMC/Scav/秘密/转移`、状态或目标地点 ID。
-- 转移点名称优先使用 `TransitPoint.Description`，随后尝试 `parameters.name` 和 `parameters.description`，并拒绝无法读取的 24 位纯 ID。
+- 转移点按 `Enabled` 和 `IsActive` 缓存可用状态，并使用与游戏原生列表一致的橙色标记；颜色状态与名称标签同步每 2 秒刷新。
+- 转移点不再优先显示内部编号 `转移点01/02/03`，而是优先读取
+  `parameters.description` 显示目的地，再读取 `parameters.conditions` 或
+  `TransitRequirement.GetLocalizedTip()` 追加条件关键词。
+- 普通任务标记颜色为黄绿色，剧情任务为紫色，战利品为青色。
 - 锁血补丁只对原生对象指针与 `GameWorld.MainPlayer` 完全相同的 HealthController 生效，不再依赖 `IsYourPlayer` 或字符串身份比较；其他玩家和全部 AI 的伤害路径直接放行。
 - 锁血关闭时会从 Harmony 真正移除 `ApplyDamage`、`NetworkSyncApplyDamage` 和 `ChangeHealth` 补丁，开启时再重新安装。
 - 修正负向 `ChangeHealth` 命中锁血条件后未把扣血量清零的问题。
@@ -183,7 +186,7 @@ SHA-256：
 - 锁定先做 500 米和屏幕 FOV 过滤，再做物理可见性检测。
 - ESP 对不可见或超过 500 米的目标使用廉价屏幕框；近距可见目标才计算完整 9 点包围框和骨架。
 - 瞄准镜投影恢复为仓库原有 ESP 算法：高倍镜固定使用 `BaseOpticCamera(Clone)`，主相机负责屏幕比例和相机尺寸偏移；普通视角直接使用主相机。
-- Get Item 只保留一个原生一级菜单按钮，不再创建或绑定二级菜单。
+- Get Item 只保留一个原生一级菜单按钮；剧情/任务物品不显示入口，功能只在非战局环境提供，并记录一行动态决策日志。
 - 一级按钮通过 `InteractionButtonsContainer.CreateContextButton` 创建，每次显示时移动到菜单末尾。
 - 点击回调直接写入 `GUIUtility.systemCopyBuffer`，内容严格为 `spt give <模板ID>`，不带数量。
 - 已删除旧的悬浮检测、数量菜单和 SPT 聊天投递代码。
