@@ -1,7 +1,7 @@
 # EFT Trainer IL2CPP
 
 适用于自建离线 SPT / EFT 环境的 BepInEx IL2CPP 插件，当前版本为
-`1.20.3`。项目源自
+`1.20.4`。项目源自
 [sailro/EscapeFromTarkov-Trainer](https://github.com/sailro/EscapeFromTarkov-Trainer)，
 但本仓库的当前插件、中文面板和功能集已与旧版托管训练器不同，不能把旧版
 功能列表直接套用到本版本。
@@ -35,7 +35,7 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 ## 当前状态
 
 - 插件名：`EFT Trainer IL2CPP`
-- 插件版本：`1.20.3`
+- 插件版本：`1.20.4`
 - 目标环境：EFT `1.3.5.48982` + SPT `5.0.0 RELEASE` IL2CPP + BepInEx IL2CPP
 - 面板：中文七页式游戏内界面
 - 构建验证：使用 EFT 1.3.5.48982 正式版 Interop 程序集构建通过，0 警告、0 错误
@@ -75,6 +75,10 @@ https://github.com/z3256854313/EFT-Trainer-IL2CPP/releases/latest/download/EFT-T
 - 目标部位可选头、胸、腹部、胳膊、腿。
 - 支持“头 > 胸 > 当前部位”优先顺序。
 - 可限制只锁定射线可见的部位。
+- 头、胸使用游戏真实受击碰撞体的五点采样（中心、左、右、上、下），只瞄准
+  当前真正可见的采样点。
+- 可见性会检查眼睛到目标采样点之间的全部碰撞体，露出肩膀或手臂不会让被墙
+  遮挡的头部错误通过判断。
 - 可调平滑度、移动目标提前量、最大锁定距离和屏幕 FOV 半径。
 
 ### 玩家 ESP
@@ -243,6 +247,7 @@ Sebastien Lebreton 及原项目贡献者所有。
 
 详细变更和实现说明：
 
+- [1.20.4 锁定可见性全命中检查与头胸五点采样](docs/RELEASE-1.20.4.md)
 - [1.20.3 剧情任务名、撤离点标记与 Get Item 限制修复](docs/RELEASE-1.20.3.md)
 - [1.20.2 任务标记屏幕 HUD 与离屏方向提示](docs/RELEASE-1.20.2.md)
 - [1.20.1 服务端内存无损修复与完整性校验修复](docs/RELEASE-1.20.1.md)

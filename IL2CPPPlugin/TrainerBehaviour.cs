@@ -39,6 +39,8 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 	];
 	private readonly float[] _thresholdBodyPartMaximums = [100f, 100f, 100f, 100f, 100f, 100f, 100f];
 	private static readonly int[] GetItemQuantities = [1, 3, 5, 10, 250, 100000, 1000000];
+	private const int LineOfSightHitCapacity = 128;
+	private static readonly RaycastHit[] LineOfSightHits = new RaycastHit[LineOfSightHitCapacity];
 	private const string CommandoDialogueId = "6723fd51c5924c57ce0ca01e";
 	private const string ArenaCapturerQuestId = "67229c47297a7399d80b50ce";
 	private const float LootSpatialCellSize = 30f;
@@ -46,6 +48,7 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 	private const float MapBoundsRetryInterval = 1f;
 	private const float MapTeleportRayDistance = 10000f;
 	private const float MapTeleportMarkerSpeed = 60f;
+	private const float FivePointSpread = 0.5f;
 	private static readonly Color LootMarkerColor = new(0.2f, 0.95f, 1f, 0.95f);
 	private static readonly Color RegularQuestMarkerColor = new(0.72f, 1f, 0.18f, 0.95f);
 	private static readonly Color StoryQuestMarkerColor = new(1f, 0.2f, 0.95f, 0.95f);
@@ -3241,20 +3244,19 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 		if (transform == null)
 			return;
 
-		var position = transform.position;
-		var distance = Vector3.Distance(camera.transform.position, position);
+		var anchor = transform.position;
+		var distance = Vector3.Distance(camera.transform.position, anchor);
 		if (distance > Mathf.Min(Settings.AimbotDistance.Value, 500f))
 			return;
 
-		var screen = WorldToScreen(camera, position);
-		if (screen == Vector2.zero)
-			return;
-
-		if (Settings.FovRadius.Value > 0f &&
-			Vector2.Distance(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f), screen) > Settings.FovRadius.Value)
-			return;
-
-		if (Settings.VisibleOnly.Value && !HasLineOfSight(localPlayer, targetPlayer, camera, transform))
+		if (!TrySelectAimPoint(
+				localPlayer,
+				targetPlayer,
+				camera,
+				part,
+				transform,
+				anchor,
+				out var position))
 			return;
 
 		if (priority > bestPriority || (priority == bestPriority && distance >= bestDistance))
@@ -3267,6 +3269,166 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			position,
 			targetPlayer.Velocity,
 			projectileSpeed);
+	}
+
+	private static bool TrySelectAimPoint(
+		Player localPlayer,
+		Player targetPlayer,
+		Camera camera,
+		AimPart part,
+		Transform anchorTransform,
+		Vector3 anchor,
+		out Vector3 selected)
+	{
+		selected = anchor;
+		if (!Settings.VisibleOnly.Value)
+			return IsAimPointInView(camera, anchor);
+
+		if (part is not (AimPart.Head or AimPart.Chest) ||
+			!TryGetBodyPartSampleFrame(
+				targetPlayer,
+				part,
+				anchorTransform,
+				out var center,
+				out var right,
+				out var up,
+				out var halfWidth,
+				out var halfHeight))
+			return TryUseAimPoint(localPlayer, targetPlayer, camera, anchor);
+
+		var horizontal = right * (halfWidth * FivePointSpread);
+		var vertical = up * (halfHeight * FivePointSpread);
+		if (TryUseAimPoint(localPlayer, targetPlayer, camera, center))
+		{
+			selected = center;
+			return true;
+		}
+		if (TryUseAimPoint(localPlayer, targetPlayer, camera, center - horizontal))
+		{
+			selected = center - horizontal;
+			return true;
+		}
+		if (TryUseAimPoint(localPlayer, targetPlayer, camera, center + horizontal))
+		{
+			selected = center + horizontal;
+			return true;
+		}
+		if (TryUseAimPoint(localPlayer, targetPlayer, camera, center + vertical))
+		{
+			selected = center + vertical;
+			return true;
+		}
+		if (TryUseAimPoint(localPlayer, targetPlayer, camera, center - vertical))
+		{
+			selected = center - vertical;
+			return true;
+		}
+		return false;
+	}
+
+	private static bool TryUseAimPoint(
+		Player localPlayer,
+		Player targetPlayer,
+		Camera camera,
+		Vector3 position)
+	{
+		return
+			IsAimPointInView(camera, position) &&
+			HasLineOfSight(localPlayer, targetPlayer, camera, position);
+	}
+
+	private static bool IsAimPointInView(Camera camera, Vector3 position)
+	{
+		var screen = WorldToScreen(camera, position);
+		if (screen == Vector2.zero)
+			return false;
+
+		return Settings.FovRadius.Value <= 0f ||
+			Vector2.Distance(
+				new Vector2(Screen.width * 0.5f, Screen.height * 0.5f),
+				screen) <= Settings.FovRadius.Value;
+	}
+
+	private static bool TryGetBodyPartSampleFrame(
+		Player player,
+		AimPart part,
+		Transform anchorTransform,
+		out Vector3 center,
+		out Vector3 right,
+		out Vector3 up,
+		out float halfWidth,
+		out float halfHeight)
+	{
+		center = anchorTransform.position;
+		right = Vector3.right;
+		up = Vector3.up;
+		halfWidth = 0f;
+		halfHeight = 0f;
+		var targetBodyPart = part == AimPart.Head
+			? EBodyPart.Head
+			: EBodyPart.Chest;
+		var bodyPartColliders = player.PlayerBones?.BodyPartColliders;
+		if (bodyPartColliders == null)
+			return false;
+
+		var combined = default(Bounds);
+		var found = false;
+		foreach (var bodyPartCollider in bodyPartColliders)
+		{
+			try
+			{
+				if (bodyPartCollider == null ||
+					bodyPartCollider.BodyPartType != targetBodyPart)
+					continue;
+
+				var collider = bodyPartCollider.Collider;
+				if (collider == null ||
+					!collider.enabled ||
+					!collider.gameObject.activeInHierarchy)
+					continue;
+
+				var bounds = collider.bounds;
+				if (!found)
+				{
+					combined = bounds;
+					found = true;
+				}
+				else
+				{
+					combined.Encapsulate(bounds);
+				}
+			}
+			catch
+			{
+				// Skip malformed or unloaded character colliders.
+			}
+		}
+
+		if (!found || combined.size.sqrMagnitude <= 0.0001f)
+			return false;
+
+		var root = player.Transform.Original;
+		if (root != null)
+		{
+			right = Vector3.ProjectOnPlane(root.right, Vector3.up);
+			if (right.sqrMagnitude <= 0.0001f)
+				right = Vector3.right;
+			else
+				right.Normalize();
+			up = Vector3.up;
+		}
+
+		var extents = combined.extents;
+		halfWidth =
+			Mathf.Abs(right.x) * extents.x +
+			Mathf.Abs(right.y) * extents.y +
+			Mathf.Abs(right.z) * extents.z;
+		halfHeight =
+			Mathf.Abs(up.x) * extents.x +
+			Mathf.Abs(up.y) * extents.y +
+			Mathf.Abs(up.z) * extents.z;
+		center = combined.center;
+		return halfWidth > 0.01f && halfHeight > 0.01f;
 	}
 
 	private static float GetProjectileSpeed(Player player)
@@ -3340,29 +3502,44 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 			: right;
 	}
 
-	private static bool HasLineOfSight(Player localPlayer, Player targetPlayer, Camera camera, Transform target)
+	private static bool HasLineOfSight(
+		Player localPlayer,
+		Player targetPlayer,
+		Camera camera,
+		Vector3 targetPosition)
 	{
 		var origin = localPlayer.PlayerBones?.Head.Original.position ??
 			localPlayer.Fireport?.position ??
 			camera.transform.position;
-
-		if (!Physics.Linecast(
-				origin,
-				target.position,
-				out var hit,
-				Physics.DefaultRaycastLayers,
-				QueryTriggerInteraction.Ignore))
+		var delta = targetPosition - origin;
+		var distance = delta.magnitude;
+		if (distance <= 0.01f)
 			return true;
 
-		var hitTransform = hit.transform;
-		if (hitTransform == null)
-			return true;
+		var hitCount = Physics.RaycastNonAlloc(
+			origin,
+			delta / distance,
+			LineOfSightHits,
+			distance,
+			Physics.DefaultRaycastLayers,
+			QueryTriggerInteraction.Ignore);
+		var localRoot = localPlayer.Transform.Original;
+		var targetRoot = targetPlayer.Transform.Original;
+		for (var index = 0; index < hitCount; index++)
+		{
+			var hitTransform = LineOfSightHits[index].transform;
+			if (hitTransform == null ||
+				(targetRoot != null && hitTransform.IsChildOf(targetRoot)) ||
+				(localRoot != null && hitTransform.IsChildOf(localRoot)))
+				continue;
 
-		if (hitTransform.IsChildOf(targetPlayer.Transform.Original))
-			return true;
+			// A visible arm or shoulder must not validate a head point hidden behind cover.
+			// Reject any world geometry anywhere between the eye and the requested bone.
+			return false;
+		}
 
-		return localPlayer.Transform.Original != null &&
-			hitTransform.IsChildOf(localPlayer.Transform.Original);
+		// Never treat an incomplete hit list as a clear line of sight.
+		return hitCount < LineOfSightHitCapacity;
 	}
 
 	private static void AimAtPosition(Player player, Vector3 targetPosition, float smoothness)
@@ -4544,9 +4721,9 @@ internal sealed class TrainerBehaviour : MonoBehaviour
 	{
 		var bones = targetPlayer.PlayerBones;
 		return bones != null &&
-			(HasLineOfSight(localPlayer, targetPlayer, camera, bones.Head.Original) ||
-			 HasLineOfSight(localPlayer, targetPlayer, camera, bones.Ribcage.Original) ||
-			 HasLineOfSight(localPlayer, targetPlayer, camera, bones.Pelvis.Original));
+			(HasLineOfSight(localPlayer, targetPlayer, camera, bones.Head.Original.position) ||
+			 HasLineOfSight(localPlayer, targetPlayer, camera, bones.Ribcage.Original.position) ||
+			 HasLineOfSight(localPlayer, targetPlayer, camera, bones.Pelvis.Original.position));
 	}
 
 	private static void UpdateScopeProjection(Camera? mainCamera, Player player)
